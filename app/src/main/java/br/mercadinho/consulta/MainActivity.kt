@@ -323,7 +323,7 @@ class MainActivity : AppCompatActivity() {
         est.text = "${num.format(estoque)} $un"
         est.setTextColor(if (estoque <= 0) Color.parseColor("#FF4040") else Color.WHITE)
 
-        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO DE VENDA (LISTA DO ORÇAMENTO)" else "PREÇO DE VENDA"
+        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO PARA ENTREGA" else "PREÇO DE VENDA"   // lista dos 100 = preço para entrega
         findViewById<TextView>(R.id.preco).text = preco?.let { brl.format(it) } ?: "—"
         findViewById<TextView>(R.id.precoObs).text =
             if (precoSistema != null) "sistema\n${brl.format(precoSistema)}" else "por $un"
