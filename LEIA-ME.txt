@@ -1,0 +1,16 @@
+APP CONSULTA 300 (celular Android)
+
+O que faz: lê o código de barras com a câmera e mostra preço, custo (discreto), estoque e extras,
+igual ao 300/ da tela do orçamento. Pergunta ao servidor do PC pelo Wi-Fi da loja:
+  http://192.168.0.171:5001/api/orc/consulta?codigo=...
+Só LÊ. Não muda nada no PC, no servidor nem no SysPDV.
+
+Onde é montado: na nuvem do GitHub (pasta .github/workflows/montar.yml). Nada é instalado no PC.
+Código do app: app/src/main/java/br/mercadinho/consulta/MainActivity.kt e app/src/main/res/layout/tela.xml
+
+No app:
+- ⚙ (canto esquerdo da câmera): troca o endereço do servidor (padrão http://192.168.0.171:5001)
+- 🔦 (canto direito): lanterna
+- tocar na imagem: foca naquele ponto
+- campo embaixo: digitar o código à mão
+- tela laranja = sem conexão (ver Wi-Fi); vermelha = produto não encontrado
