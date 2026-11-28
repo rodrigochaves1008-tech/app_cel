@@ -308,7 +308,6 @@ class MainActivity : AppCompatActivity() {
 
         // o servidor já manda "preco" = preço da lista dos 100 (precos_orcamento) e "preco_sistema" = SysPDV
         val preco = d("preco")
-        val precoSistema = d("preco_sistema")
         val reposicao = d("custo_reposicao")
         val medio = d("custo_medio")
         val estoque = d("estoque") ?: 0.0
@@ -323,10 +322,10 @@ class MainActivity : AppCompatActivity() {
         est.text = "${num.format(estoque)} $un"
         est.setTextColor(if (estoque <= 0) Color.parseColor("#FF4040") else Color.WHITE)
 
-        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO PARA ENTREGA" else "PREÇO DE VENDA"   // lista dos 100 = preço para entrega
+        // o mesmo preço da tela do orçamento (o servidor já escolhe: lista dos 100 ou sistema); sem explicação
+        findViewById<TextView>(R.id.precoTitulo).text = "PREÇO DE VENDA"
         findViewById<TextView>(R.id.preco).text = preco?.let { brl.format(it) } ?: "—"
-        findViewById<TextView>(R.id.precoObs).text =
-            if (precoSistema != null) "sistema\n${brl.format(precoSistema)}" else "por $un"
+        findViewById<TextView>(R.id.precoObs).text = if (un == "kg") "o kg" else ""
 
         // custos pequenos, em vermelho, na mesma janelinha
         findViewById<TextView>(R.id.reposicao).text = "Reposição\n" + (reposicao?.let { brl.format(it) } ?: "—")

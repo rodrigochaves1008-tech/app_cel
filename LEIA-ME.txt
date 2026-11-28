@@ -1,6 +1,6 @@
 APP CONSULTA 300 (celular Android)
 
-O que faz: ao bipar, mostra NOME e PREÇO grandes (PREÇO PARA ENTREGA = lista dos 100 do orçamento; nos outros, PREÇO DE VENDA do sistema), ESTOQUE e os CUSTOS (reposição e médio) pequenos.
+O que faz: ao bipar, mostra NOME e PREÇO DE VENDA grandes (o mesmo preço da tela do orçamento), ESTOQUE e os CUSTOS (reposição e médio) pequenos.
 
 De onde vêm os dados (o programa do PC NÃO foi mudado; o app só LÊ):
 - Ao vivo, a cada leitura: http://192.168.0.171:5001/api/orc/consulta?codigo=...  (o mesmo do 300/)
