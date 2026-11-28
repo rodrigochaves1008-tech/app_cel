@@ -302,10 +302,14 @@ class MainActivity : AppCompatActivity() {
         else hora.format(Date(catalogo.baixadoEm))
     }
 
-    /** mostra só o que o dono pediu: NOME, ESTOQUE e CUSTO MÉDIO */
+    /** NOME, PREÇO (da lista do orçamento quando o produto está nela), ESTOQUE, CUSTO DE REPOSIÇÃO e CUSTO MÉDIO */
     private fun mostrar(p: JSONObject, copia: String?) {
         fun d(k: String): Double? = if (!p.has(k) || p.isNull(k)) null else p.optDouble(k).takeIf { !it.isNaN() }
 
+        // o servidor já manda "preco" = preço da lista dos 100 (precos_orcamento) e "preco_sistema" = SysPDV
+        val preco = d("preco")
+        val precoSistema = d("preco_sistema")
+        val reposicao = d("custo_reposicao")
         val medio = d("custo_medio")
         val estoque = d("estoque") ?: 0.0
         val fator = d("fator") ?: 1.0
@@ -319,7 +323,13 @@ class MainActivity : AppCompatActivity() {
         est.text = "${num.format(estoque)} $un"
         est.setTextColor(if (estoque <= 0) Color.parseColor("#FF4040") else Color.WHITE)
 
-        findViewById<TextView>(R.id.medio).text = medio?.let { brl.format(it) + " / " + un } ?: "—"
+        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO (LISTA DO ORÇAMENTO)" else "PREÇO"
+        findViewById<TextView>(R.id.preco).text = preco?.let { brl.format(it) } ?: "—"
+        findViewById<TextView>(R.id.precoObs).text =
+            if (precoSistema != null) "sistema\n${brl.format(precoSistema)}" else "por $un"
+
+        findViewById<TextView>(R.id.reposicao).text = reposicao?.let { brl.format(it) } ?: "—"
+        findViewById<TextView>(R.id.medio).text = medio?.let { brl.format(it) } ?: "—"
 
         val obs = mutableListOf<String>()
         if (copia != null) obs += copia
