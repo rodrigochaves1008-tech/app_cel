@@ -13,7 +13,10 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        // projeto do GitHub onde o app procura versão nova (vem da montagem na nuvem)
+        buildConfigField("String", "REPO", "\"" + (System.getenv("GITHUB_REPOSITORY") ?: "") + "\"")
     }
+    buildFeatures { buildConfig = true }
 
     // A mesma chave em todas as montagens: assim o app novo instala por cima do velho.
     signingConfigs {
