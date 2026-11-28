@@ -323,13 +323,15 @@ class MainActivity : AppCompatActivity() {
         est.text = "${num.format(estoque)} $un"
         est.setTextColor(if (estoque <= 0) Color.parseColor("#FF4040") else Color.WHITE)
 
-        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO (LISTA DO ORÇAMENTO)" else "PREÇO"
+        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO DE VENDA (LISTA DO ORÇAMENTO)" else "PREÇO DE VENDA"
         findViewById<TextView>(R.id.preco).text = preco?.let { brl.format(it) } ?: "—"
         findViewById<TextView>(R.id.precoObs).text =
             if (precoSistema != null) "sistema\n${brl.format(precoSistema)}" else "por $un"
 
-        findViewById<TextView>(R.id.reposicao).text = reposicao?.let { brl.format(it) } ?: "—"
-        findViewById<TextView>(R.id.medio).text = medio?.let { brl.format(it) } ?: "—"
+        findViewById<TextView>(R.id.reposicao).text = "Reposição
+" + (reposicao?.let { brl.format(it) } ?: "—")
+        findViewById<TextView>(R.id.medio).text = "Médio
+" + (medio?.let { brl.format(it) } ?: "—")
 
         val obs = mutableListOf<String>()
         if (copia != null) obs += copia
