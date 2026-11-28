@@ -1,11 +1,9 @@
 APP CONSULTA 300 (celular Android)
 
-O que faz: lê o código de barras com a câmera e mostra preço, custo (discreto), estoque e extras,
-igual ao 300/ da tela do orçamento.
+O que faz: ao bipar, mostra NOME, ESTOQUE e CUSTO MÉDIO do produto (pedido do dono).
 
 De onde vêm os dados (o programa do PC NÃO foi mudado; o app só LÊ):
 - Ao vivo, a cada leitura: http://192.168.0.171:5001/api/orc/consulta?codigo=...  (o mesmo do 300/)
-- Busca por nome:          http://192.168.0.171:5001/api/buscar?q=...
 - Cópia de reserva:        http://192.168.0.171:5001/api/dados  (catálogo inteiro, ~5 MB, guardado no
   celular e renovado de hora em hora; só é usado quando o PC não responde, com aviso laranja e a hora da cópia)
 
@@ -20,6 +18,5 @@ No app:
 - ● embaixo da câmera: verde = PC conectado; laranja = sem PC (usa a cópia)
 - com vários códigos na imagem, vale o mais perto da linha vermelha
 - ⚙ troca o endereço do servidor (padrão http://192.168.0.171:5001) · 🔦 lanterna · tocar na imagem = focar
-- campo embaixo: número = código; letras = busca por nome
-- embaixo do resultado: últimas leituras (toque para consultar de novo)
+- campo embaixo: digitar o código quando não ler
 - tela vermelha = produto não encontrado

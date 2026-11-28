@@ -24,7 +24,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -60,7 +59,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Consulta 300/ no celular.
  * - Lê o código com o leitor da Google (direto na câmera, sem navegador: não trava).
- * - Pergunta ao servidor do PC, pelo Wi-Fi, a MESMA consulta da tela do orçamento (/api/orc/consulta): dados ao vivo.
+ * - Mostra só NOME, ESTOQUE e CUSTO MÉDIO (pedido do dono).
+ * - Pergunta ao servidor do PC, pelo Wi-Fi, a MESMA consulta do 300/ (/api/orc/consulta): dados ao vivo.
  * - Se o PC não responder, mostra da cópia do catálogo guardada no celular (/api/dados), avisando de quando é.
  * - Só lê: não muda nada no PC.
  */
@@ -71,15 +71,12 @@ class MainActivity : AppCompatActivity() {
         const val PEDIDO_CAMERA = 10
         const val MESMO_CODIGO_MS = 3000L            // o mesmo código lido de novo em 3 s é ignorado
         const val COPIA_VALE_MS = 60 * 60 * 1000L    // a cópia do catálogo é renovada de hora em hora
-        const val MAX_HISTORICO = 15
     }
 
     private lateinit var camera: PreviewView
     private lateinit var status: TextView
     private lateinit var conexao: TextView
     private lateinit var resultado: LinearLayout
-    private lateinit var lista: LinearLayout
-    private lateinit var listaTitulo: TextView
     private lateinit var digitar: EditText
 
     private var cam: Camera? = null
@@ -95,9 +92,6 @@ class MainActivity : AppCompatActivity() {
     private var ultimoCodigo = ""
     private var ultimoQuando = 0L
     private var bipe: ToneGenerator? = null
-
-    private class Lido(val codigo: String, val nome: String, val preco: Double?, val estoque: Double?)
-    private val historico = ArrayList<Lido>()
 
     private val brl = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
     private val num = NumberFormat.getNumberInstance(Locale("pt", "BR")).apply { maximumFractionDigits = 3 }
@@ -118,8 +112,6 @@ class MainActivity : AppCompatActivity() {
         status = findViewById(R.id.status)
         conexao = findViewById(R.id.conexao)
         resultado = findViewById(R.id.resultado)
-        lista = findViewById(R.id.lista)
-        listaTitulo = findViewById(R.id.listaTitulo)
         digitar = findViewById(R.id.digitar)
 
         leitor = BarcodeScanning.getClient(
@@ -244,12 +236,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buscarDigitado() {
-        val t = digitar.text.toString().trim()
+        val d = digitar.text.toString().filter(Char::isDigit)
         digitar.setText("")
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(digitar.windowToken, 0)
-        if (t.isEmpty()) return
-        if (t.any(Char::isLetter)) buscarNome(t)
-        else t.filter(Char::isDigit).takeIf { it.isNotEmpty() }?.let { ultimoCodigo = it; ultimoQuando = SystemClock.elapsedRealtime(); consultar(it) }
+        if (d.isNotEmpty()) { ultimoCodigo = d; ultimoQuando = SystemClock.elapsedRealtime(); consultar(d) }
     }
 
     // ---------- consulta (ao vivo no PC; se não der, cópia do celular) ----------
@@ -279,7 +269,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (e: Exception) { som(false); aviso("Resposta estranha do servidor", "#AA0000") }
                     r.first == 404 -> {
                         som(false); mostrarConexao(true)
-                        resultado.visibility = View.GONE
+                        resultado.visibility = View.INVISIBLE
                         aviso("PRODUTO NÃO ENCONTRADO\ncódigo $codigo", "#C00000")
                     }
                     else -> {                               // servidor com problema (ex.: catálogo ocupado): tenta a cópia
@@ -300,7 +290,7 @@ class MainActivity : AppCompatActivity() {
             aviso("⚠ $motivo — mostrando a cópia de ${quando()}", "#C05000")
         } else {
             som(false)
-            resultado.visibility = View.GONE
+            resultado.visibility = View.INVISIBLE
             aviso("$motivo\nConfira se o celular está no Wi-Fi da loja" +
                     if (catalogo.vazio) "" else "\n(código $codigo não está na cópia)", "#C05000")
         }
@@ -312,111 +302,33 @@ class MainActivity : AppCompatActivity() {
         else hora.format(Date(catalogo.baixadoEm))
     }
 
+    /** mostra só o que o dono pediu: NOME, ESTOQUE e CUSTO MÉDIO */
     private fun mostrar(p: JSONObject, copia: String?) {
         fun d(k: String): Double? = if (!p.has(k) || p.isNull(k)) null else p.optDouble(k).takeIf { !it.isNaN() }
 
-        val preco = d("preco")
-        val precoSistema = d("preco_sistema")
-        val custo = d("custo_reposicao")
         val medio = d("custo_medio")
         val estoque = d("estoque") ?: 0.0
         val fator = d("fator") ?: 1.0
-        val etiqueta = d("valor_etiqueta")
-        val vendaMedia = d("venda_media_mensal")
         val un = if (p.optBoolean("pesavel")) "kg" else p.optString("unidade", "UN").ifEmpty { "UN" }.lowercase()
         val codigo = p.optString("codigo")
 
         findViewById<TextView>(R.id.nome).text = p.optString("descricao")
         findViewById<TextView>(R.id.cod).text = "cód $codigo · interno ${p.optString("procod")}"
-        findViewById<TextView>(R.id.precoTitulo).text = if (precoSistema != null) "PREÇO ORÇAMENTO" else "PREÇO"
-        findViewById<TextView>(R.id.preco).text = preco?.let { brl.format(it) } ?: "—"
-        findViewById<TextView>(R.id.precoObs).text =
-            if (precoSistema != null) "sistema ${brl.format(precoSistema)}" else "por $un"
 
         val est = findViewById<TextView>(R.id.estoque)
         est.text = "${num.format(estoque)} $un"
         est.setTextColor(if (estoque <= 0) Color.parseColor("#FF4040") else Color.WHITE)
 
-        findViewById<TextView>(R.id.custo).text = "c. " + (custo?.let { semRS(it) } ?: "—")   // custo discreto
-        findViewById<TextView>(R.id.medio).text = medio?.let { "m. " + semRS(it) } ?: ""
+        findViewById<TextView>(R.id.medio).text = medio?.let { brl.format(it) + " / " + un } ?: "—"
 
-        val extras = mutableListOf<String>()
-        if (copia != null) extras += copia
-        if (fator > 1 && preco != null) extras += "Código de caixa com ${num.format(fator)}: a caixa sai por ${brl.format(preco * fator)}"
-        if (copia != null && codigo.length == 14) extras += "Código de caixa? A quantidade da caixa só aparece com conexão."
-        if (etiqueta != null) extras += "Etiqueta da balança: ${brl.format(etiqueta)}"
-        if (preco != null && custo != null && custo > 0) extras += "Margem em cima do custo: ${Math.round((preco - custo) / custo * 100)}%"
-        if (vendaMedia != null && vendaMedia > 0) extras += "Venda média: ${num.format(Math.round(vendaMedia))} por mês"
-        if (copia == null) p.optString("fonte").takeIf { it.isNotEmpty() }?.let { extras += it }
-        findViewById<TextView>(R.id.extras).text = extras.joinToString("\n")
+        val obs = mutableListOf<String>()
+        if (copia != null) obs += copia
+        if (fator > 1) obs += "Código de caixa com ${num.format(fator)} (estoque e custo são por unidade)"
+        else if (copia != null && codigo.length == 14) obs += "Pode ser código de caixa (a quantidade só aparece com conexão)"
+        findViewById<TextView>(R.id.obs).text = obs.joinToString("\n")
 
         resultado.visibility = View.VISIBLE
         if (copia == null) aviso("✔ $codigo", "#006A20")
-        findViewById<ScrollView>(R.id.rolar).scrollTo(0, 0)
-
-        historico.removeAll { it.codigo == codigo }
-        historico.add(0, Lido(codigo, p.optString("descricao"), preco, estoque))
-        while (historico.size > MAX_HISTORICO) historico.removeAt(historico.size - 1)
-        mostrarHistorico()
-    }
-
-    private fun semRS(v: Double) = brl.format(v).replace("R$", "").trim()
-
-    // ---------- lista embaixo: últimas leituras / busca por nome ----------
-
-    private fun linha(nome: String, preco: Double?, estoque: Double?, aoTocar: () -> Unit) {
-        val t = TextView(this).apply {
-            val est = estoque?.let { " · est. ${num.format(it)}" } ?: ""
-            text = "$nome\n${preco?.let { brl.format(it) } ?: "—"}$est"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setPadding(12, 14, 12, 14)
-            setBackgroundColor(Color.parseColor("#151515"))
-            setOnClickListener { aoTocar() }
-        }
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = 6
-        lista.addView(t, lp)
-    }
-
-    private fun mostrarHistorico() {
-        lista.removeAllViews()
-        val outros = historico.drop(1)                   // o 1º é o que está na tela
-        listaTitulo.visibility = if (outros.isEmpty()) View.GONE else View.VISIBLE
-        listaTitulo.text = "ÚLTIMAS LEITURAS (toque para consultar de novo)"
-        for (h in outros) linha(h.nome, h.preco, h.estoque) { ultimoCodigo = h.codigo; ultimoQuando = SystemClock.elapsedRealtime(); consultar(h.codigo) }
-    }
-
-    private class Achado(val nome: String, val preco: Double?, val estoque: Double?, val codigo: String)
-
-    private fun buscarNome(texto: String) {
-        aviso("Buscando \"$texto\"…", "#222222")
-        rede.execute {
-            var online = true
-            val achados: List<Achado> = try {
-                val r = pedir("/api/buscar?q=" + URLEncoder.encode(texto, "UTF-8"))
-                if (r.first != 200) throw IllegalStateException()
-                val arr = JSONObject(r.second).getJSONArray("resultados")
-                (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
-                    val cod = o.optString("ean").ifEmpty { o.optString("id_interno").trimStart('0') }
-                    Achado(o.optString("nome"), o.optDouble("preco_venda").takeIf { !it.isNaN() },
-                        o.optDouble("estoque").takeIf { !it.isNaN() }, cod)
-                }
-            } catch (e: Exception) {
-                online = false
-                catalogo.buscar(texto).map { Achado(it.nome, it.preco, it.estoque, it.ean) }
-            }
-            runOnUiThread {
-                mostrarConexao(online)
-                resultado.visibility = View.GONE
-                lista.removeAllViews()
-                listaTitulo.visibility = View.VISIBLE
-                listaTitulo.text = if (achados.isEmpty()) "NADA ACHADO PARA \"$texto\""
-                    else "\"$texto\": ${achados.size} produto(s)" + (if (online) "" else " — da CÓPIA de ${quando()}") + " · toque para consultar"
-                for (a in achados) linha(a.nome, a.preco, a.estoque) { ultimoCodigo = a.codigo; ultimoQuando = SystemClock.elapsedRealtime(); consultar(a.codigo) }
-                if (achados.isEmpty()) { som(false); aviso("Nada achado", "#C00000") } else aviso("Toque no produto", "#222222")
-            }
-        }
     }
 
     // ---------- conexão, cópia do catálogo, versão nova ----------
