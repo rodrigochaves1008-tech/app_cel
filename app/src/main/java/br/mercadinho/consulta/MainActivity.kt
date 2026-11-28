@@ -328,10 +328,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.precoObs).text =
             if (precoSistema != null) "sistema\n${brl.format(precoSistema)}" else "por $un"
 
-        findViewById<TextView>(R.id.reposicao).text = "Reposição
-" + (reposicao?.let { brl.format(it) } ?: "—")
-        findViewById<TextView>(R.id.medio).text = "Médio
-" + (medio?.let { brl.format(it) } ?: "—")
+        // custos pequenos, em vermelho, na mesma janelinha
+        findViewById<TextView>(R.id.reposicao).text = "Reposição\n" + (reposicao?.let { brl.format(it) } ?: "—")
+        findViewById<TextView>(R.id.medio).text = "Médio\n" + (medio?.let { brl.format(it) } ?: "—")
 
         val obs = mutableListOf<String>()
         if (copia != null) obs += copia
