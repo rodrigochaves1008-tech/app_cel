@@ -74,7 +74,9 @@ Itens de cada tipo:
      lido_em
      (o app não deixa escolher como base um código que já é de caixa: a base é sempre a unidade)
 
-   acao = "mudar_para_caixa"   CÓDIGO QUE JÁ EXISTE, MAS É DE FARDO/CAIXA (corrigir o cadastro)
+   acao = "mudar_para_caixa"   CÓDIGO QUE JÁ EXISTE, MAS É DE FARDO/CAIXA (corrigir o cadastro)   [NOVO em 30/11]
+     No .csv do cadastro as colunas procod_atual, descricao_atual e fator_atual ficam no FIM (depois de lido_em);
+     as colunas antigas não mudaram de lugar.
      Ex.: o código da caixa estava cadastrado como se fosse 1 unidade. NÃO é código novo: é CORRIGIR um existente.
      codigo          código de barras lido (JÁ existe no sistema)
      procod_atual    código interno do produto em que o código está HOJE

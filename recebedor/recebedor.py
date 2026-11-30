@@ -27,8 +27,8 @@ TIPOS = {"saida": "saidas", "preco": "precos", "cadastro": "cadastros"}
 COLUNAS = {
     "saida": ["codigo", "procod", "descricao", "qtd", "fator", "valor_etiqueta", "lido_em"],
     "preco": ["codigo", "procod", "descricao", "preco_atual", "preco_novo", "lido_em"],
-    "cadastro": ["acao", "codigo", "descricao", "preco", "codigo_base", "procod_base", "descricao_base", "fator",
-                 "procod_atual", "descricao_atual", "fator_atual", "lido_em"],
+    "cadastro": ["acao", "codigo", "descricao", "preco", "codigo_base", "procod_base", "descricao_base", "fator", "lido_em",
+                 "procod_atual", "descricao_atual", "fator_atual"],   # 30/11: colunas novas no FIM (não mexe nas antigas)
 }
 LOG = os.path.join(PASTA, "recebedor.log")
 _trava = threading.Lock()
