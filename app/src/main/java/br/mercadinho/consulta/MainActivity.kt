@@ -593,30 +593,43 @@ class MainActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_DONE
             if (calculadora) hint = "toque aqui para digitar"
         }
-        val conteudo: View = if (!calculadora) campo else android.widget.ScrollView(this).apply {
+        // 30/11 (pedido do dono): com o teclado aberto o Cancelar ficava coberto. CANCELAR (vermelho) e OK (verde)
+        // ficam EM CIMA, antes da mensagem e do campo.
+        val cancelar = botaoCor("CANCELAR", "#B00020")
+        val confirmarB = botaoCor("OK", "#0A7A2A")
+        val conteudo = android.widget.ScrollView(this).apply {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(px(16), 0, px(16), 0)
+                setPadding(px(16), px(4), px(16), px(8))
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    for (b in listOf(cancelar, confirmarB)) {
+                        val lp = LinearLayout.LayoutParams(0, px(52), 1f)
+                        lp.setMargins(px(4), px(4), px(4), px(8))
+                        addView(b, lp)
+                    }
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = mensagem
+                    textSize = 17f
+                    setTextColor(Color.parseColor("#DDDDDD"))
+                })
                 addView(campo)
-                addView(montarCalculadora(campo))
+                if (calculadora) addView(montarCalculadora(campo))
             })
         }
         val d = AlertDialog.Builder(this)
             .setTitle(titulo)
-            .setMessage(mensagem)
             .setView(conteudo)
-            .setPositiveButton("OK", null)
-            .setNegativeButton("Cancelar", null)
             .create()
-        d.setOnShowListener {
-            val confirmar = {
-                val v = numero(campo.text.toString())
-                if (v == null) { campo.error = "Número inválido"; som(false) } else { d.dismiss(); ok(v) }
-            }
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { confirmar() }
-            campo.setOnEditorActionListener { _, _, _ -> confirmar(); true }
-            if (!calculadora) campo.requestFocus()
+        val confirmar = {
+            val v = numero(campo.text.toString())
+            if (v == null) { campo.error = "Número inválido"; som(false) } else { d.dismiss(); ok(v) }
         }
+        confirmarB.setOnClickListener { confirmar() }
+        cancelar.setOnClickListener { d.dismiss() }
+        campo.setOnEditorActionListener { _, _, _ -> confirmar(); true }
+        d.setOnShowListener { if (!calculadora) campo.requestFocus() }
         segurar(d)
         d.window?.setSoftInputMode(if (calculadora) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                                    else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
@@ -624,6 +637,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun px(dp: Int) = (dp * resources.displayMetrics.density).toInt()
+
+    /** botão cheio de uma cor (OK verde, CANCELAR vermelho), com a borda amarela de "dá para tocar" */
+    private fun botaoCor(texto: String, cor: String): TextView = TextView(this).apply {
+        text = texto
+        textSize = 18f
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        fun fundo(c: Int) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(c)
+            setStroke(px(2), Color.parseColor("#FFD400"))
+            cornerRadius = px(10).toFloat()
+        }
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), fundo(Color.parseColor("#FFD400")))
+            addState(intArrayOf(), fundo(Color.parseColor(cor)))
+        }
+    }
 
     /** calculadora pequena (30/11, pedido do dono: fazer a conta sem outra calculadora).
      *  "USAR NO PREÇO" põe o resultado (2 casas) no campo do preço; o preço só vale ao apertar OK. */
