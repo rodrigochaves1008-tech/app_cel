@@ -949,12 +949,12 @@ class MainActivity : AppCompatActivity() {
                 text = texto
                 setTextColor(Color.WHITE)
                 textSize = 17f
-                setPadding(16, 12, 16, 12)
-                setBackgroundColor(Color.parseColor(if (i % 2 == 0) "#1A1A1A" else "#262626"))
+                setPadding(24, 14, 24, 14)
+                setBackgroundResource(R.drawable.botao)              // tocável: borda amarela
                 setOnClickListener { opcoesItem(t, i, o) }
             }
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.bottomMargin = 4
+            lp.bottomMargin = 10
             listaItens.addView(v, lp)
         }
     }
@@ -1089,7 +1089,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun aviso(texto: String, cor: String) {
         status.text = texto
-        status.setBackgroundColor(Color.parseColor(cor))
+        if (pendente != null && modo == Modo.CADASTRO) {
+            // esperando o produto base: a faixa vira botão (tocar = procurar pelo nome), com borda amarela
+            status.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(cor))
+                setStroke((3 * resources.displayMetrics.density).toInt(), Color.parseColor("#FFD400"))
+                cornerRadius = 10 * resources.displayMetrics.density
+            }
+        } else status.setBackgroundColor(Color.parseColor(cor))
     }
 
     private fun som(ok: Boolean) {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TUDO que dá para tocar tem esta cara: fundo cinza e BORDA AMARELA (30/11, pedido do dono). Apertado = amarelo. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="#FFD400"/>
+            <stroke android:width="2dp" android:color="#FFD400"/>
+            <corners android:radius="10dp"/>
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="#E62E2E2E"/>
+            <stroke android:width="2dp" android:color="#FFD400"/>
+            <corners android:radius="10dp"/>
+        </shape>
+    </item>
+</selector>

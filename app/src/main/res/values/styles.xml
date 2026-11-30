@@ -3,5 +3,31 @@
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">#000000</item>
         <item name="colorAccent">#FFD400</item>
+        <item name="alertDialogTheme">@style/Janela</item>
+    </style>
+
+    <!-- janelinhas: botões e opções com BORDA AMARELA (dá para ver o que se toca) -->
+    <style name="Janela" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">#FFD400</item>
+        <item name="alertDialogStyle">@style/JanelaLista</item>
+        <item name="buttonBarPositiveButtonStyle">@style/BotaoJanela</item>
+        <item name="buttonBarNegativeButtonStyle">@style/BotaoJanela</item>
+        <item name="buttonBarNeutralButtonStyle">@style/BotaoJanela</item>
+    </style>
+
+    <style name="JanelaLista" parent="AlertDialog.AppCompat">
+        <item name="listItemLayout">@layout/item_janela</item>
+    </style>
+
+    <style name="BotaoJanela" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:background">@drawable/botao</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
     </style>
 </resources>
