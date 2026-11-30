@@ -9,3 +9,5 @@ ONDE_ESTAO_OS_DADOS.txt
 QR_instalar_app.png
 Consulta300.apk
 QR_drive_app.png
+__pycache__/
+listas/

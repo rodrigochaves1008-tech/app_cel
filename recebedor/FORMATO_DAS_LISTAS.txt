@@ -1,0 +1,58 @@
+LISTAS QUE O CELULAR (app Consulta 300) MANDA PARA O PC
+=======================================================
+
+Quem recebe: C:\Users\Usuario\Documents\app cel\recebedor\recebedor.py (porta 5002, prioridade baixa).
+Ligar à mão: dar dois cliques em ligar_recebedor.vbs (abre escondido; se cair, volta sozinho em 15 s).
+Conferir se está ligado: http://192.168.0.171:5002/saude
+Registro de tudo que chegou: C:\Users\Usuario\Documents\app cel\listas\recebedor.log
+
+Onde as listas ficam (cada envio do celular = 1 arquivo .json + 1 .csv com o mesmo nome):
+  C:\Users\Usuario\Documents\app cel\listas\saidas\     saida_AAAA-MM-DD_HH-MM-SS_<id>.json
+  C:\Users\Usuario\Documents\app cel\listas\precos\     preco_AAAA-MM-DD_HH-MM-SS_<id>.json
+  C:\Users\Usuario\Documents\app cel\listas\cadastros\  cadastro_AAAA-MM-DD_HH-MM-SS_<id>.json
+
+O .json só aparece quando está completo (é gravado em .tmp e renomeado). O mesmo envio repetido
+(o Wi-Fi caiu no meio e o celular tentou de novo) NÃO gera arquivo duplicado.
+O recebedor só grava arquivos: não mexe no SysPDV nem no bot-compras. Quem for INTEGRAR (outra IA)
+deve ler daqui e, depois de processar, mover o arquivo para uma subpasta (ex.: processadas\) para não
+processar duas vezes.
+
+Formato do .json (igual para os 3 tipos):
+{
+  "tipo": "saida" | "preco" | "cadastro",
+  "recebido_em": "2026-11-30 09:10:00",   (hora do PC)
+  "criado_em": "2026-11-30 09:09:58",     (hora do celular)
+  "aparelho": "Xiaomi ...",
+  "ip": "192.168.0.x",
+  "id": "a1b2c3d4e5f60718",
+  "total_itens": 3,
+  "itens": [ ... ]
+}
+
+Itens de cada tipo:
+
+1) SAÍDA (como uma venda passada no celular)
+   codigo          código lido (EAN, código de caixa ou etiqueta da balança), texto
+   procod          código interno do SysPDV (sem zeros à esquerda), texto
+   descricao       nome do produto
+   qtd             quantidade digitada. Em CÓDIGO DE CAIXA (fator > 1) é o nº de CAIXAS
+                   (unidades = qtd × fator). Passar o mesmo produto de novo SOMA na mesma linha.
+   fator           unidades por caixa (1 = unidade normal)
+   unidade         "un", "kg" etc.
+   valor_etiqueta  só na etiqueta da balança (EAN começando com 2): o valor em R$ impresso nela;
+                   qtd = 1 e cada etiqueta é uma linha separada. Nos outros: null.
+   lido_em         quando foi lido
+
+2) PREÇO (mudar preço de venda)
+   codigo, procod, descricao
+   preco_atual     o preço de venda que aparecia na consulta (o mesmo da tela do orçamento)
+   preco_novo      o preço digitado
+   lido_em
+
+3) CADASTRO (produto novo: o código NÃO existia no catálogo quando foi lido)
+   codigo          código de barras lido
+   descricao       nome digitado (em maiúsculas)
+   preco           preço de venda digitado
+   lido_em
+
+O .csv tem as mesmas colunas, separado por ";" e com vírgula nos decimais (abre direto no Excel).

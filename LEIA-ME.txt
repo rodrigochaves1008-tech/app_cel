@@ -1,4 +1,4 @@
-APP CONSULTA 300 (celular Android)
+APP CONSULTA 300 (celular Android) — VERSÃO 2.0
 
 O que faz: ao bipar, mostra NOME e PREÇO DE VENDA grandes (o mesmo preço da tela do orçamento), ESTOQUE e os CUSTOS (reposição e médio) pequenos.
 
@@ -20,3 +20,11 @@ No app:
 - ⚙ troca o endereço do servidor (padrão http://192.168.0.171:5001) · 🔦 lanterna · tocar na imagem = focar
 - campo embaixo: digitar o código quando não ler
 - tela vermelha = produto não encontrado
+
+VERSÃO 2.0 (30/11/2026)
+- Abre sempre na CONSULTA (nome, preço de venda, estoque), sem senha e sem custos.
+- Botão ☰ (em cima, à direita da câmera) troca de função. As outras pedem a senha 1234:
+  Consulta com custos · Lista de saída · Mudar preços · Cadastro de produtos.
+- Saiu do app (tela apagou, outro app): volta sozinho para a consulta sem senha; as listas ficam guardadas.
+- As listas ficam no celular até o PC confirmar; "ENVIAR LISTA PARA O PC" manda para o recebedor
+  (pasta recebedor\, porta 5002), que grava em listas\. Formato: recebedor\FORMATO_DAS_LISTAS.txt
