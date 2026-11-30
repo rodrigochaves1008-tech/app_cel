@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         const val PEDIDO_CAMERA = 10
         const val MESMO_CODIGO_MS = 3000L            // o mesmo código lido de novo em 3 s é ignorado
         const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
+        const val OPERACOES = "+−×÷"                 // teclas de conta da calculadora do preço
         const val COPIA_VALE_MS = 60 * 60 * 1000L    // a cópia do catálogo é renovada de hora em hora
     }
 
@@ -580,19 +581,30 @@ class MainActivity : AppCompatActivity() {
         return limpo.toDoubleOrNull()?.takeIf { it > 0 && it < 1_000_000 }
     }
 
-    /** janelinha para digitar um número (quantidade ou preço) */
-    private fun pedirNumero(titulo: String, mensagem: String, inicial: String, ok: (Double) -> Unit) {
+    /** janelinha para digitar um número (quantidade ou preço). calculadora = true (mudar preço): uma calculadora
+     *  pequena embaixo do campo, e o teclado só abre ao tocar no campo do preço */
+    private fun pedirNumero(titulo: String, mensagem: String, inicial: String, calculadora: Boolean = false,
+                            ok: (Double) -> Unit) {
         val campo = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(inicial)
             selectAll()                         // a 1ª tecla troca o número
             textSize = 30f
             imeOptions = EditorInfo.IME_ACTION_DONE
+            if (calculadora) hint = "toque aqui para digitar"
+        }
+        val conteudo: View = if (!calculadora) campo else android.widget.ScrollView(this).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(16), 0, px(16), 0)
+                addView(campo)
+                addView(montarCalculadora(campo))
+            })
         }
         val d = AlertDialog.Builder(this)
             .setTitle(titulo)
             .setMessage(mensagem)
-            .setView(campo)
+            .setView(conteudo)
             .setPositiveButton("OK", null)
             .setNegativeButton("Cancelar", null)
             .create()
@@ -603,12 +615,131 @@ class MainActivity : AppCompatActivity() {
             }
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { confirmar() }
             campo.setOnEditorActionListener { _, _, _ -> confirmar(); true }
-            campo.requestFocus()
+            if (!calculadora) campo.requestFocus()
         }
         segurar(d)
-        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        d.window?.setSoftInputMode(if (calculadora) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                                   else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         d.show()
     }
+
+    private fun px(dp: Int) = (dp * resources.displayMetrics.density).toInt()
+
+    /** calculadora pequena (30/11, pedido do dono: fazer a conta sem outra calculadora).
+     *  "USAR NO PREÇO" põe o resultado (2 casas) no campo do preço; o preço só vale ao apertar OK. */
+    private fun montarCalculadora(destino: EditText): View {
+        var expr = ""
+        val visor = TextView(this).apply {
+            textSize = 20f
+            setTextColor(Color.parseColor("#BBBBBB"))
+            gravity = Gravity.END
+            setBackgroundResource(R.drawable.caixa)
+            setPadding(px(10), px(6), px(10), px(6))
+            text = "calculadora"
+        }
+        fun mostrar() {
+            visor.setTextColor(Color.WHITE)
+            val r = calcular(expr)
+            visor.text = when {
+                expr.isEmpty() -> "0"
+                r != null && expr.any { it in OPERACOES } -> "$expr\n= ${textoConta(r)}"
+                else -> expr
+            }
+        }
+        fun tecla(t: String) {
+            when (t) {
+                "C" -> expr = ""
+                "⌫" -> expr = expr.dropLast(1)
+                "=" -> calcular(expr)?.let { expr = textoConta(it) }
+                "," -> {
+                    val ultimo = expr.takeLastWhile { it !in OPERACOES }
+                    if (!ultimo.contains(',')) expr += if (ultimo.isEmpty()) "0," else ","
+                }
+                "+", "−", "×", "÷" -> when {
+                    expr.isEmpty() -> {}
+                    expr.last() in OPERACOES -> expr = expr.dropLast(1) + t
+                    else -> expr += t
+                }
+                "USAR" -> {
+                    val r = calcular(expr)
+                    if (r == null || r <= 0) { som(false); return }
+                    destino.setText(String.format(Locale.US, "%.2f", r).replace('.', ','))
+                    destino.setSelection(destino.text.length)
+                    destino.error = null
+                    return
+                }
+                else -> if (expr.length < 40) expr += t
+            }
+            mostrar()
+        }
+        val grade = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val linhas = listOf(
+            listOf("7", "8", "9", "÷"), listOf("4", "5", "6", "×"), listOf("1", "2", "3", "−"),
+            listOf(",", "0", "⌫", "+"), listOf("C", "=", "USAR")
+        )
+        for (linha in linhas) {
+            val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (t in linha) {
+                val b = TextView(this).apply {
+                    text = if (t == "USAR") "USAR NO PREÇO ↑" else t
+                    textSize = if (t == "USAR") 15f else 20f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Color.parseColor(when {
+                        t == "USAR" -> "#3CFF6E"
+                        t in OPERACOES || t == "=" -> "#FFD400"
+                        t == "C" || t == "⌫" -> "#FF7070"
+                        else -> "#FFFFFF"
+                    }))
+                    gravity = Gravity.CENTER
+                    setBackgroundResource(R.drawable.botao)
+                    setOnClickListener { tecla(t) }
+                }
+                val lp = LinearLayout.LayoutParams(0, px(44), if (t == "USAR") 2f else 1f)
+                lp.setMargins(px(3), px(3), px(3), px(3))
+                l.addView(b, lp)
+            }
+            grade.addView(l)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, px(8), 0, 0)
+            addView(visor)
+            addView(grade)
+        }
+    }
+
+    /** conta da calculadora: × e ÷ antes de + e − ; vírgula decimal. null = conta incompleta ou divisão por 0 */
+    private fun calcular(e: String): Double? {
+        val s = e.trimEnd(*OPERACOES.toCharArray())
+        if (s.isEmpty()) return null
+        val nums = mutableListOf<Double>()
+        val ops = mutableListOf<Char>()
+        var atual = StringBuilder()
+        for (c in s) {
+            if (c in OPERACOES) {
+                nums += atual.toString().replace(',', '.').toDoubleOrNull() ?: return null
+                ops += c
+                atual = StringBuilder()
+            } else atual.append(c)
+        }
+        nums += atual.toString().replace(',', '.').toDoubleOrNull() ?: return null
+        val n2 = mutableListOf(nums[0])
+        val o2 = mutableListOf<Char>()
+        for (i in ops.indices) {
+            when (ops[i]) {
+                '×' -> n2[n2.lastIndex] = n2.last() * nums[i + 1]
+                '÷' -> { if (nums[i + 1] == 0.0) return null; n2[n2.lastIndex] = n2.last() / nums[i + 1] }
+                else -> { o2 += ops[i]; n2 += nums[i + 1] }
+            }
+        }
+        var r = n2[0]
+        for (i in o2.indices) r = if (o2[i] == '+') r + n2[i + 1] else r - n2[i + 1]
+        return r
+    }
+
+    /** resultado com até 4 casas, vírgula, sem ponto de milhar (dá para continuar a conta em cima dele) */
+    private fun textoConta(v: Double): String =
+        String.format(Locale.US, "%.4f", v).trimEnd('0').trimEnd('.').replace('.', ',')
 
     private fun adicionarSaida(p: JSONObject) {
         val codigo = p.optString("codigo")
@@ -643,7 +774,7 @@ class MainActivity : AppCompatActivity() {
         val ja = if (i >= 0) listas.itens(Listas.Tipo.PRECO).getJSONObject(i).optDouble("preco_novo") else Double.NaN
         val msg = "Preço de venda agora: ${atual?.let { brl.format(it) } ?: "—"}" +
             (if (!ja.isNaN()) "\nNa lista já está ${brl.format(ja)}: o novo TROCA." else "") + "\nDigite o preço NOVO:"
-        pedirNumero(nome, msg, "") { novo ->
+        pedirNumero(nome, msg, "", calculadora = true) { novo ->
             listas.por(Listas.Tipo.PRECO, JSONObject()
                 .put("codigo", codigo).put("procod", p.optString("procod")).put("descricao", nome)
                 .put("preco_atual", atual ?: JSONObject.NULL).put("preco_novo", novo).put("lido_em", listas.agora()))
