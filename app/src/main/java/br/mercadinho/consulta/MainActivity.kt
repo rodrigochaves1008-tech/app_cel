@@ -106,6 +106,9 @@ class MainActivity : AppCompatActivity() {
     private val consultando = AtomicBoolean(false)
     private val baixandoCopia = AtomicBoolean(false)
     @Volatile private var pausado = false                                         // janelinha aberta: câmera não lê
+    private var abertas = 0                                                       // quantas janelinhas abertas
+    /** cadastro esperando o produto que JÁ EXISTE: (código novo, "associar" ou "caixa") */
+    private var pendente: Pair<String, String>? = null
     private val principal = Handler(Looper.getMainLooper())
     private var ultimoCodigo = ""
     private var ultimoQuando = 0L
@@ -152,6 +155,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.servidor).setOnClickListener { trocarServidor() }
         findViewById<TextView>(R.id.menu).setOnClickListener { abrirMenu() }
+        status.setOnClickListener { if (pendente != null && modo == Modo.CADASTRO) procurarPorNome() }
         findViewById<Button>(R.id.enviar).setOnClickListener { confirmarEnvio() }
         findViewById<Button>(R.id.buscar).setOnClickListener { buscarDigitado() }
         digitar.setOnEditorActionListener { _, acao, _ ->
@@ -159,7 +163,8 @@ class MainActivity : AppCompatActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (modo != Modo.CONSULTA) entrarModo(Modo.CONSULTA) else finish()
+                if (pendente != null) cancelarPendente()
+                else if (modo != Modo.CONSULTA) entrarModo(Modo.CONSULTA) else finish()
             }
         })
 
@@ -232,7 +237,6 @@ class MainActivity : AppCompatActivity() {
             hint = "Senha"
             textSize = 24f
         }
-        pausado = true
         val d = AlertDialog.Builder(this)
             .setTitle("Senha")
             .setView(campo)
@@ -248,13 +252,14 @@ class MainActivity : AppCompatActivity() {
             campo.setOnEditorActionListener { _, _, _ -> entrar(); true }
             campo.requestFocus()
         }
-        d.setOnDismissListener { voltarALer() }
+        segurar(d)
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         d.show()
     }
 
     private fun entrarModo(m: Modo) {
         modo = m
+        pendente = null
         if (m == Modo.CONSULTA) faixaModo.visibility = View.GONE
         else {
             faixaModo.visibility = View.VISIBLE
@@ -343,6 +348,16 @@ class MainActivity : AppCompatActivity() {
         ultimoQuando = SystemClock.elapsedRealtime()
     }
 
+    /** enquanto a janelinha estiver aberta a câmera não lê; conta várias abertas uma em cima da outra */
+    private fun segurar(d: AlertDialog) {
+        abertas++
+        pausado = true
+        d.setOnDismissListener {
+            abertas = maxOf(0, abertas - 1)
+            if (abertas == 0) voltarALer()
+        }
+    }
+
     private fun buscarDigitado() {
         val d = digitar.text.toString().filter(Char::isDigit)
         digitar.setText("")
@@ -414,16 +429,20 @@ class MainActivity : AppCompatActivity() {
                 is Resposta.NaoExiste -> naoEncontrado(codigo)
                 is Resposta.SemConexao -> semConexao(codigo, r.motivo)
             }
-            Modo.CADASTRO -> when (r) {
-                is Resposta.Achou -> {
-                    som(false)
-                    mostrarAtual(r.p, r.copia)
-                    aviso("JÁ CADASTRADO NO SISTEMA\n${r.p.optString("descricao")}", "#C00000")
-                }
-                is Resposta.NaoExiste -> { som(true); aviso("Código $codigo não existe: pode cadastrar", "#006A20"); pedirCadastro(codigo, null) }
-                is Resposta.SemConexao -> {
-                    som(false)
-                    aviso("${r.motivo}\nSem o PC não dá para conferir se o código já existe", "#C05000")
+            Modo.CADASTRO -> {
+                val pend = pendente
+                if (pend != null) { tratarBase(codigo, r, pend); return }
+                when (r) {
+                    is Resposta.Achou -> {
+                        som(false)
+                        mostrarAtual(r.p, r.copia)
+                        aviso("JÁ CADASTRADO NO SISTEMA\n${r.p.optString("descricao")}", "#C00000")
+                    }
+                    is Resposta.NaoExiste -> { som(true); aviso("Código $codigo não existe no sistema", "#006A20"); escolherTipoCadastro(codigo) }
+                    is Resposta.SemConexao -> {
+                        som(false)
+                        aviso("${r.motivo}\nSem o PC não dá para conferir se o código já existe", "#C05000")
+                    }
                 }
             }
         }
@@ -516,7 +535,6 @@ class MainActivity : AppCompatActivity() {
             textSize = 30f
             imeOptions = EditorInfo.IME_ACTION_DONE
         }
-        pausado = true
         val d = AlertDialog.Builder(this)
             .setTitle(titulo)
             .setMessage(mensagem)
@@ -533,7 +551,7 @@ class MainActivity : AppCompatActivity() {
             campo.setOnEditorActionListener { _, _, _ -> confirmar(); true }
             campo.requestFocus()
         }
-        d.setOnDismissListener { voltarALer() }
+        segurar(d)
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         d.show()
     }
@@ -597,7 +615,6 @@ class MainActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_DONE
         }
         caixa.addView(nome); caixa.addView(preco)
-        pausado = true
         val d = AlertDialog.Builder(this)
             .setTitle("Produto novo · código $codigo")
             .setView(caixa)
@@ -614,7 +631,8 @@ class MainActivity : AppCompatActivity() {
                     else -> {
                         d.dismiss()
                         listas.por(Listas.Tipo.CADASTRO, JSONObject()
-                            .put("codigo", codigo).put("descricao", n).put("preco", v).put("lido_em", listas.agora()))
+                            .put("acao", "novo").put("codigo", codigo).put("descricao", n).put("preco", v)
+                            .put("lido_em", listas.agora()))
                         findViewById<TextView>(R.id.atualNome).text = n
                         findViewById<TextView>(R.id.atualInfo).text = "${brl.format(v)} · NOVO"
                         aviso("✔ Cadastro guardado: $n", "#006A20")
@@ -626,9 +644,163 @@ class MainActivity : AppCompatActivity() {
             preco.setOnEditorActionListener { _, _, _ -> confirmar(); true }
             nome.requestFocus()
         }
-        d.setOnDismissListener { voltarALer() }
+        segurar(d)
         d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         d.show()
+    }
+
+    /** código que não existe: produto novo, outro código de um produto que existe, ou fardo/caixa dele */
+    private fun escolherTipoCadastro(codigo: String) {
+        val opcoes = arrayOf(
+            "PRODUTO NOVO\n(digitar nome e preço)",
+            "ASSOCIAR a um produto que já existe\n(o mesmo produto, outro código de barras)",
+            "FARDO / CAIXA de um produto que já existe\n(com a quantidade de unidades)"
+        )
+        val d = AlertDialog.Builder(this)
+            .setTitle("Código $codigo não existe. O que é?")
+            .setItems(opcoes) { _, i ->
+                when (i) {
+                    0 -> pedirCadastro(codigo, null)
+                    1 -> aguardarBase(codigo, "associar")
+                    2 -> aguardarBase(codigo, "caixa")
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .create()
+        segurar(d)
+        d.show()
+    }
+
+    /** espera passar (ou procurar pelo nome) o produto que JÁ EXISTE */
+    private fun aguardarBase(codigoNovo: String, acao: String) {
+        pendente = codigoNovo to acao
+        findViewById<TextView>(R.id.atualNome).text = (if (acao == "caixa") "FARDO/CAIXA" else "ASSOCIAR") + " · código $codigoNovo"
+        findViewById<TextView>(R.id.atualInfo).text = "Voltar (◁) cancela"
+        aviso("Agora PASSE o produto que já existe (a UNIDADE)\nou TOQUE AQUI para procurar pelo nome", "#0B4FA8")
+    }
+
+    private fun cancelarPendente() {
+        pendente = null
+        findViewById<TextView>(R.id.atualNome).text = ""
+        findViewById<TextView>(R.id.atualInfo).text = ""
+        aviso(modo.dica, "#222222")
+    }
+
+    private fun tratarBase(codigo: String, r: Resposta, pend: Pair<String, String>) {
+        when (r) {
+            is Resposta.Achou -> {
+                val p = r.p
+                when {
+                    codigo == pend.first -> { som(false); aviso("Esse é o código novo. Passe o produto que JÁ EXISTE.", "#C00000") }
+                    (d(p, "fator") ?: 1.0) > 1 ->
+                        { som(false); aviso("Esse código já é de CAIXA. Passe a UNIDADE do produto.", "#C00000") }
+                    else -> { som(true); confirmarBase(pend, p) }
+                }
+            }
+            is Resposta.NaoExiste -> {
+                if (codigo == pend.first) return            // a câmera releu o código novo: ignora
+                som(false); aviso("Esse código também não existe.\nPasse um produto que JÁ está cadastrado.", "#C00000")
+            }
+            is Resposta.SemConexao -> { som(false); aviso("${r.motivo}\nSem o PC não dá para conferir o produto", "#C05000") }
+        }
+    }
+
+    /** p = produto que já existe (no formato da consulta) */
+    private fun confirmarBase(pend: Pair<String, String>, p: JSONObject) {
+        val (codigoNovo, acao) = pend
+        val nomeBase = p.optString("descricao")
+        fun guardar(fator: Double) {
+            listas.por(Listas.Tipo.CADASTRO, JSONObject()
+                .put("acao", acao).put("codigo", codigoNovo)
+                .put("codigo_base", p.optString("codigo")).put("procod_base", p.optString("procod"))
+                .put("descricao_base", nomeBase).put("fator", fator)
+                .put("lido_em", listas.agora()))
+            pendente = null
+            findViewById<TextView>(R.id.atualNome).text = nomeBase
+            findViewById<TextView>(R.id.atualInfo).text =
+                if (acao == "caixa") "código $codigoNovo = caixa com ${num.format(fator)}" else "código $codigoNovo associado"
+            aviso("✔ Guardado na lista", "#006A20")
+            mostrarLista()
+        }
+        if (acao == "caixa") {
+            pedirNumero(nomeBase, "Código novo $codigoNovo.\nQuantas UNIDADES vêm no fardo/caixa?", "") { f ->
+                if (f < 2 || f != Math.floor(f)) { som(false); aviso("O multiplicador tem que ser um número inteiro maior que 1", "#C00000") }
+                else guardar(f)
+            }
+        } else {
+            val d = AlertDialog.Builder(this)
+                .setTitle("Associar?")
+                .setMessage("O código $codigoNovo passa a ser do produto:\n\n$nomeBase\n(cód ${p.optString("codigo")} · interno ${p.optString("procod")})")
+                .setPositiveButton("Associar") { _, _ -> guardar(1.0) }
+                .setNegativeButton("Cancelar", null)
+                .create()
+            segurar(d)
+            d.show()
+        }
+    }
+
+    /** procurar o produto que já existe pelo nome (no PC; sem PC, na cópia do celular) */
+    private fun procurarPorNome() {
+        val pend = pendente ?: return
+        val campo = EditText(this).apply {
+            hint = "Parte do nome (ex.: arroz 5kg)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            textSize = 20f
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Procurar pelo nome")
+            .setView(campo)
+            .setPositiveButton("Procurar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        d.setOnShowListener {
+            val ir = {
+                val t = campo.text.toString().trim()
+                if (t.length < 2) campo.error = "Digite pelo menos 2 letras"
+                else { d.dismiss(); buscarNome(t, pend) }
+            }
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { ir() }
+            campo.setOnEditorActionListener { _, _, _ -> ir(); true }
+            campo.requestFocus()
+        }
+        segurar(d)
+        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        d.show()
+    }
+
+    private fun buscarNome(texto: String, pend: Pair<String, String>) {
+        aviso("Procurando \"$texto\"…", "#222222")
+        rede.execute {
+            val achados: List<JSONObject> = try {
+                val r = pedir("/api/buscar?q=" + URLEncoder.encode(texto, "UTF-8"))
+                if (r.first != 200) throw IllegalStateException()
+                val arr = JSONObject(r.second).getJSONArray("resultados")
+                (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+                    JSONObject().put("descricao", o.optString("nome"))
+                        .put("codigo", o.optString("ean").ifEmpty { o.optString("id_interno").trimStart('0') })
+                        .put("procod", o.optString("id_interno").trimStart('0'))
+                        .put("preco", o.opt("preco_venda") ?: JSONObject.NULL).put("fator", 1)
+                }
+            } catch (e: Exception) {
+                catalogo.buscar(texto).map { catalogo.comoConsulta(it, it.ean) }
+            }
+            runOnUiThread {
+                if (pendente != pend) return@runOnUiThread
+                if (achados.isEmpty()) { som(false); aviso("Nada achado para \"$texto\"\nToque aqui para procurar de novo", "#C00000"); return@runOnUiThread }
+                aguardarBase(pend.first, pend.second)
+                val nomes = achados.map { o ->
+                    o.optString("descricao") + "\n" + (d(o, "preco")?.let { brl.format(it) } ?: "") + "  cód " + o.optString("codigo")
+                }.toTypedArray()
+                val dlg = AlertDialog.Builder(this)
+                    .setTitle("Qual é o produto? (${achados.size})")
+                    .setItems(nomes) { _, i -> confirmarBase(pend, achados[i]) }
+                    .setNegativeButton("Cancelar", null)
+                    .create()
+                segurar(dlg)
+                dlg.show()
+            }
+        }
     }
 
     private fun mostrarLista() {
@@ -644,7 +816,7 @@ class MainActivity : AppCompatActivity() {
         listaItens.removeAllViews()
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
-            val nome = o.optString("descricao")
+            val nome = o.optString("descricao").ifEmpty { o.optString("descricao_base") }
             val texto = when (t) {
                 Listas.Tipo.SAIDA -> {
                     val et = if (o.isNull("valor_etiqueta")) null else o.optDouble("valor_etiqueta")
@@ -656,7 +828,11 @@ class MainActivity : AppCompatActivity() {
                     val at = if (o.isNull("preco_atual")) null else o.optDouble("preco_atual")
                     "$nome\n${at?.let { brl.format(it) } ?: "—"}  →  ${brl.format(o.optDouble("preco_novo"))}"
                 }
-                Listas.Tipo.CADASTRO -> "$nome\ncód ${o.optString("codigo")} · ${brl.format(o.optDouble("preco"))}"
+                Listas.Tipo.CADASTRO -> when (o.optString("acao", "novo")) {
+                    "associar" -> "ASSOCIAR · cód ${o.optString("codigo")}\n→ ${o.optString("descricao_base")}"
+                    "caixa" -> "CAIXA COM ${num.format(o.optDouble("fator"))} · cód ${o.optString("codigo")}\n→ ${o.optString("descricao_base")}"
+                    else -> "NOVO · $nome\ncód ${o.optString("codigo")} · ${brl.format(o.optDouble("preco"))}"
+                }
             }
             val v = TextView(this).apply {
                 text = texto
@@ -673,8 +849,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun opcoesItem(t: Listas.Tipo, pos: Int, o: JSONObject) {
-        val nome = o.optString("descricao")
-        val podeMudar = !(t == Listas.Tipo.SAIDA && !o.isNull("valor_etiqueta"))
+        val nome = o.optString("descricao").ifEmpty { o.optString("descricao_base") }
+        val acao = o.optString("acao", "novo")
+        val podeMudar = !(t == Listas.Tipo.SAIDA && !o.isNull("valor_etiqueta")) && !(t == Listas.Tipo.CADASTRO && acao == "associar")
         val opcoes = if (podeMudar) arrayOf("Mudar", "Tirar da lista") else arrayOf("Tirar da lista")
         AlertDialog.Builder(this)
             .setTitle(nome)
@@ -688,7 +865,12 @@ class MainActivity : AppCompatActivity() {
                         Listas.Tipo.PRECO -> pedirNumero(nome, "Preço novo certo:", num.format(o.optDouble("preco_novo"))) { v ->
                             listas.tirar(t, pos); listas.por(t, o.put("preco_novo", v)); mostrarLista()
                         }
-                        Listas.Tipo.CADASTRO -> pedirCadastro(o.optString("codigo"), o)
+                        Listas.Tipo.CADASTRO -> if (acao == "caixa")
+                            pedirNumero(nome, "Quantas UNIDADES vêm no fardo/caixa?", num.format(o.optDouble("fator"))) { f ->
+                                if (f < 2 || f != Math.floor(f)) aviso("O multiplicador tem que ser inteiro maior que 1", "#C00000")
+                                else { listas.tirar(t, pos); listas.por(t, o.put("fator", f)); mostrarLista() }
+                            }
+                        else pedirCadastro(o.optString("codigo"), o)
                     }
                 }
             }

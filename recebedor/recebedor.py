@@ -27,7 +27,7 @@ TIPOS = {"saida": "saidas", "preco": "precos", "cadastro": "cadastros"}
 COLUNAS = {
     "saida": ["codigo", "procod", "descricao", "qtd", "fator", "valor_etiqueta", "lido_em"],
     "preco": ["codigo", "procod", "descricao", "preco_atual", "preco_novo", "lido_em"],
-    "cadastro": ["codigo", "descricao", "preco", "lido_em"],
+    "cadastro": ["acao", "codigo", "descricao", "preco", "codigo_base", "procod_base", "descricao_base", "fator", "lido_em"],
 }
 LOG = os.path.join(PASTA, "recebedor.log")
 _trava = threading.Lock()

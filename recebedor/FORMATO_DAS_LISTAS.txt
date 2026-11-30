@@ -49,10 +49,32 @@ Itens de cada tipo:
    preco_novo      o preço digitado
    lido_em
 
-3) CADASTRO (produto novo: o código NÃO existia no catálogo quando foi lido)
-   codigo          código de barras lido
-   descricao       nome digitado (em maiúsculas)
-   preco           preço de venda digitado
-   lido_em
+3) CADASTRO (o código lido NÃO existia no catálogo). Todo item tem o campo "acao", que diz o que fazer:
+
+   acao = "novo"      PRODUTO NOVO
+     codigo          código de barras lido (o novo)
+     descricao       nome digitado (em maiúsculas)
+     preco           preço de venda digitado
+     lido_em
+
+   acao = "associar"  O MESMO PRODUTO, OUTRO CÓDIGO DE BARRAS (ex.: embalagem nova)
+     codigo          código de barras lido (o novo, que deve passar a apontar para o produto base)
+     codigo_base     código de barras de um produto que JÁ EXISTE (o que foi bipado ou escolhido pelo nome)
+     procod_base     código interno do SysPDV do produto que já existe  <- use este para achar o produto
+     descricao_base  nome do produto que já existe
+     fator           sempre 1
+     lido_em
+
+   acao = "caixa"     FARDO / CAIXA DE UM PRODUTO QUE JÁ EXISTE (código com multiplicador)
+     codigo          código de barras do fardo/caixa (o novo)
+     codigo_base     código de barras da UNIDADE (já existe)
+     procod_base     código interno do SysPDV da unidade  <- use este para achar o produto
+     descricao_base  nome da unidade
+     fator           quantas unidades vêm no fardo/caixa (inteiro >= 2)
+     lido_em
+     (o app não deixa escolher como base um código que já é de caixa: a base é sempre a unidade)
+
+   Nos itens "associar" e "caixa" os campos descricao/preco não vêm; no "novo", os campos *_base e fator não vêm.
+   O mesmo código novo aparece no máximo 1 vez por lista (lido de novo, o último substitui).
 
 O .csv tem as mesmas colunas, separado por ";" e com vírgula nos decimais (abre direto no Excel).
