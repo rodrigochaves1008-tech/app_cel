@@ -182,12 +182,13 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), PEDIDO_CAMERA)
         }
         entrarModo(Modo.CONSULTA)
-        verificarVersao()
     }
 
     override fun onResume() {
         super.onResume()
         testarServidor()
+        if (instalarAoVoltar && podeInstalar()) { instalarAoVoltar = false; baixarAtualizacao() }
+        else if (SystemClock.elapsedRealtime() - versaoConferidaEm > 30 * 60 * 1000L) verificarVersao()
         principal.postDelayed(renovar, 2000)
     }
 
@@ -230,7 +231,8 @@ class MainActivity : AppCompatActivity() {
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Escolha a função")
-            .setItems(nomes) { _, i ->
+            .setItems(nomes + "🔄 Atualizar o app  (agora nº ${BuildConfig.VERSION_CODE})") { _, i ->
+                if (i == modos.size) { verificarVersao(manual = true); return@setItems }
                 val m = modos[i]
                 if (m == modo) return@setItems
                 if (m.senha) pedirSenha { entrarModo(m) } else entrarModo(m)
@@ -1058,11 +1060,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** procura uma montagem mais nova do app no GitHub (1 vez ao abrir); se houver, mostra a faixa amarela */
-    private fun verificarVersao() {
+    /** procura uma montagem mais nova do app no GitHub (ao abrir e a cada 30 min); se houver, mostra a faixa
+     *  amarela. manual = pedido pelo menu ☰: com versão nova já baixa e instala; sem, avisa que está em dia. */
+    private fun verificarVersao(manual: Boolean = false) {
         val repo = BuildConfig.REPO
         if (repo.isEmpty()) return
-        fundo.execute {
+        versaoConferidaEm = SystemClock.elapsedRealtime()
+        if (manual) aviso("Procurando versão nova do app…", "#444444")
+        Thread {
             try {
                 val con = URL("https://api.github.com/repos/$repo/releases/latest").openConnection() as HttpURLConnection
                 con.connectTimeout = 4000; con.readTimeout = 6000
@@ -1070,18 +1075,118 @@ class MainActivity : AppCompatActivity() {
                 con.setRequestProperty("Accept", "application/vnd.github+json")
                 val corpo = con.inputStream.bufferedReader().use { it.readText() }
                 con.disconnect()
-                val n = Regex("montagem (\\d+)").find(JSONObject(corpo).optString("name"))?.groupValues?.get(1)?.toInt() ?: return@execute
-                if (n > BuildConfig.VERSION_CODE) runOnUiThread {
-                    findViewById<TextView>(R.id.novaVersao).apply {
-                        text = "⬇ Versão nova do app (nº $n). Toque aqui para baixar e instalar."
-                        visibility = View.VISIBLE
-                        setOnClickListener {
-                            startActivity(Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/$repo/releases/latest/download/Consulta300.apk")))
+                val n = Regex("montagem (\\d+)").find(JSONObject(corpo).optString("name"))?.groupValues?.get(1)?.toInt()
+                runOnUiThread {
+                    if (n != null && n > BuildConfig.VERSION_CODE) {
+                        findViewById<TextView>(R.id.novaVersao).apply {
+                            text = "⬇ Versão nova do app (nº $n). Toque aqui para atualizar."
+                            visibility = View.VISIBLE
+                            setOnClickListener { atualizar() }
+                        }
+                        if (manual) atualizar()
+                    } else if (manual) aviso("✔ O app já está na versão mais nova (nº ${BuildConfig.VERSION_CODE})", "#006A20")
+                }
+            } catch (e: Exception) {                     // sem internet: tenta na próxima vez
+                if (manual) runOnUiThread { aviso("Sem internet para procurar versão nova (${e.javaClass.simpleName})", "#C05000") }
+            }
+        }.start()
+    }
+
+    private var versaoConferidaEm = -10 * 60 * 60 * 1000L
+    private var instalarAoVoltar = false
+    private val baixandoApp = AtomicBoolean(false)
+
+    private fun podeInstalar() = Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
+    /** atualizar pelo próprio app: na 1ª vez o Android pede para liberar "instalar apps" para o Consulta 300 */
+    private fun atualizar() {
+        if (podeInstalar()) { baixarAtualizacao(); return }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Liberar a atualização (só na 1ª vez)")
+            .setMessage("O Android vai abrir uma tela de permissão.\n\nLigue a chave \"Permitir desta fonte\" " +
+                "e depois aperte VOLTAR. O app continua sozinho.")
+            .setPositiveButton("ABRIR") { _, _ ->
+                instalarAoVoltar = true
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")))
+                } catch (e: Exception) {
+                    instalarAoVoltar = false
+                    aviso("Não abriu a tela de permissão: ${e.message}", "#C00000")
+                }
+            }
+            .setNegativeButton("Agora não", null)
+            .create()
+        segurar(d)
+        d.show()
+    }
+
+    /** baixa o app novo (mostra a % na faixa amarela) e abre o instalador do Android: falta só tocar em Instalar */
+    private fun baixarAtualizacao() {
+        if (!baixandoApp.compareAndSet(false, true)) return
+        val faixa = findViewById<TextView>(R.id.novaVersao)
+        faixa.visibility = View.VISIBLE
+        faixa.text = "⬇ Baixando a versão nova… 0%"
+        Thread {
+            try {
+                val pasta = java.io.File(cacheDir, "atualizacao").apply { mkdirs() }
+                val tmp = java.io.File(pasta, "Consulta300.apk.tmp")
+                val apk = java.io.File(pasta, "Consulta300.apk")
+                val con = URL("https://github.com/${BuildConfig.REPO}/releases/latest/download/Consulta300.apk")
+                    .openConnection() as HttpURLConnection
+                con.connectTimeout = 10000; con.readTimeout = 20000
+                con.setRequestProperty("User-Agent", "Consulta300")
+                val total = con.contentLengthLong
+                var lido = 0L
+                var ultimaPct = -1
+                con.inputStream.use { ent ->
+                    tmp.outputStream().use { sai ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = ent.read(buf)
+                            if (n < 0) break
+                            sai.write(buf, 0, n)
+                            lido += n
+                            val pct = if (total > 0) (lido * 100 / total).toInt() else -1
+                            if (pct != ultimaPct) {
+                                ultimaPct = pct
+                                runOnUiThread {
+                                    faixa.text = if (pct >= 0) "⬇ Baixando a versão nova… $pct%"
+                                                 else "⬇ Baixando a versão nova… ${lido / 1_000_000} MB"
+                                }
+                            }
                         }
                     }
                 }
-            } catch (e: Exception) { }                     // sem internet: tenta na próxima vez
+                con.disconnect()
+                val cabeca = tmp.inputStream().use { val b = ByteArray(2); it.read(b); String(b) }
+                if (tmp.length() < 1_000_000 || cabeca != "PK") throw IllegalStateException("arquivo baixado não é o app")
+                apk.delete()
+                if (!tmp.renameTo(apk)) throw IllegalStateException("não consegui guardar o arquivo")
+                runOnUiThread {
+                    faixa.text = "⬇ Versão nova baixada. Toque em INSTALAR na tela do Android."
+                    faixa.setOnClickListener { abrirInstalador(apk) }
+                    abrirInstalador(apk)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    faixa.text = "⚠ Não deu para baixar (${e.message ?: e.javaClass.simpleName}). Toque para tentar de novo."
+                    faixa.setOnClickListener { atualizar() }
+                }
+            } finally {
+                baixandoApp.set(false)
+            }
+        }.start()
+    }
+
+    private fun abrirInstalador(apk: java.io.File) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.arquivos", apk)
+            startActivity(Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            aviso("Não abriu o instalador: ${e.message}", "#C00000")
         }
     }
 

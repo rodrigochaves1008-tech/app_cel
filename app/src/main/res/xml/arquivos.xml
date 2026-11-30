@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- o app baixa a versão nova aqui e entrega ao instalador do Android -->
+<paths>
+    <cache-path name="atualizacao" path="atualizacao/" />
+</paths>
