@@ -74,7 +74,27 @@ Itens de cada tipo:
      lido_em
      (o app não deixa escolher como base um código que já é de caixa: a base é sempre a unidade)
 
-   Nos itens "associar" e "caixa" os campos descricao/preco não vêm; no "novo", os campos *_base e fator não vêm.
+   acao = "mudar_para_caixa"   CÓDIGO QUE JÁ EXISTE, MAS É DE FARDO/CAIXA (corrigir o cadastro)
+     Ex.: o código da caixa estava cadastrado como se fosse 1 unidade. NÃO é código novo: é CORRIGIR um existente.
+     codigo          código de barras lido (JÁ existe no sistema)
+     procod_atual    código interno do produto em que o código está HOJE
+     descricao_atual nome desse produto
+     fator_atual     quantas unidades o código vale HOJE (1 = cadastrado como unidade)
+     codigo_base     código de barras da UNIDADE certa
+     procod_base     código interno da unidade certa  <- o código deve passar a valer "fator" unidades DESTE produto
+     descricao_base  nome da unidade
+     fator           quantas unidades vêm no fardo/caixa (inteiro >= 2)
+     lido_em
+     (procod_base pode ser igual ao procod_atual: mesmo produto, só faltava o multiplicador)
+
+   Nos itens "associar", "caixa" e "mudar_para_caixa" os campos descricao/preco não vêm;
+   no "novo", os campos *_base, *_atual e fator não vêm.
    O mesmo código novo aparece no máximo 1 vez por lista (lido de novo, o último substitui).
 
 O .csv tem as mesmas colunas, separado por ";" e com vírgula nos decimais (abre direto no Excel).
+
+QUEM JÁ USA (30/11/2026)
+  SAÍDAS: o orçamento do bot-compras puxa com o comando 131/ (C:\bot-compras\comercio\app_celular.py).
+  Pega a lista mais antiga, põe no orçamento aberto e move o .json e o .csv para
+  listas\saidas\processadas\ (arquivo estragado vai para listas\saidas\com_erro\).
+  PREÇOS e CADASTROS: ainda ninguém puxa.

@@ -109,6 +109,8 @@ class MainActivity : AppCompatActivity() {
     private var abertas = 0                                                       // quantas janelinhas abertas
     /** cadastro esperando o produto que JÁ EXISTE: (código novo, "associar" ou "caixa") */
     private var pendente: Pair<String, String>? = null
+    /** no "mudar_para_caixa": como o código está cadastrado HOJE */
+    private var pendenteAtual: JSONObject? = null
     private val principal = Handler(Looper.getMainLooper())
     private var ultimoCodigo = ""
     private var ultimoQuando = 0L
@@ -260,6 +262,7 @@ class MainActivity : AppCompatActivity() {
     private fun entrarModo(m: Modo) {
         modo = m
         pendente = null
+        pendenteAtual = null
         if (m == Modo.CONSULTA) faixaModo.visibility = View.GONE
         else {
             faixaModo.visibility = View.VISIBLE
@@ -437,6 +440,7 @@ class MainActivity : AppCompatActivity() {
                         som(false)
                         mostrarAtual(r.p, r.copia)
                         aviso("JÁ CADASTRADO NO SISTEMA\n${r.p.optString("descricao")}", "#C00000")
+                        jaCadastrado(codigo, r.p)
                     }
                     is Resposta.NaoExiste -> { som(true); aviso("Código $codigo não existe no sistema", "#006A20"); escolherTipoCadastro(codigo) }
                     is Resposta.SemConexao -> {
@@ -649,6 +653,21 @@ class MainActivity : AppCompatActivity() {
         d.show()
     }
 
+    /** o código já existe: pode ser uma caixa cadastrada como unidade (ou com o multiplicador errado) */
+    private fun jaCadastrado(codigo: String, p: JSONObject) {
+        val fator = d(p, "fator") ?: 1.0
+        val hoje = if (fator > 1) "Hoje este código vale ${num.format(fator)} unidades." else "Hoje este código vale 1 unidade."
+        val d = AlertDialog.Builder(this)
+            .setTitle("Código já cadastrado")
+            .setMessage("${p.optString("descricao")}\ncód $codigo · interno ${p.optString("procod")}\n\n$hoje\n\n" +
+                "Se este código é de um FARDO/CAIXA, dá para cadastrar o multiplicador.")
+            .setPositiveButton("É FARDO/CAIXA") { _, _ -> aguardarBase(codigo, "mudar_para_caixa", p) }
+            .setNegativeButton("OK, só conferir", null)
+            .create()
+        segurar(d)
+        d.show()
+    }
+
     /** código que não existe: produto novo, outro código de um produto que existe, ou fardo/caixa dele */
     private fun escolherTipoCadastro(codigo: String) {
         val opcoes = arrayOf(
@@ -672,15 +691,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** espera passar (ou procurar pelo nome) o produto que JÁ EXISTE */
-    private fun aguardarBase(codigoNovo: String, acao: String) {
+    private fun aguardarBase(codigoNovo: String, acao: String, atual: JSONObject? = pendenteAtual) {
         pendente = codigoNovo to acao
-        findViewById<TextView>(R.id.atualNome).text = (if (acao == "caixa") "FARDO/CAIXA" else "ASSOCIAR") + " · código $codigoNovo"
+        pendenteAtual = if (acao == "mudar_para_caixa") atual else null
+        findViewById<TextView>(R.id.atualNome).text = when (acao) {
+            "caixa" -> "FARDO/CAIXA"
+            "mudar_para_caixa" -> "MUDAR PARA CAIXA"
+            else -> "ASSOCIAR"
+        } + " · código $codigoNovo"
         findViewById<TextView>(R.id.atualInfo).text = "Voltar (◁) cancela"
         aviso("Agora PASSE o produto que já existe (a UNIDADE)\nou TOQUE AQUI para procurar pelo nome", "#0B4FA8")
     }
 
     private fun cancelarPendente() {
         pendente = null
+        pendenteAtual = null
         findViewById<TextView>(R.id.atualNome).text = ""
         findViewById<TextView>(R.id.atualInfo).text = ""
         aviso(modo.dica, "#222222")
@@ -691,7 +716,7 @@ class MainActivity : AppCompatActivity() {
             is Resposta.Achou -> {
                 val p = r.p
                 when {
-                    codigo == pend.first -> { som(false); aviso("Esse é o código novo. Passe o produto que JÁ EXISTE.", "#C00000") }
+                    codigo == pend.first -> { som(false); aviso("Esse é o código da caixa. Passe a UNIDADE (ou toque aqui e procure pelo nome).", "#C00000") }
                     (d(p, "fator") ?: 1.0) > 1 ->
                         { som(false); aviso("Esse código já é de CAIXA. Passe a UNIDADE do produto.", "#C00000") }
                     else -> { som(true); confirmarBase(pend, p) }
@@ -709,21 +734,26 @@ class MainActivity : AppCompatActivity() {
     private fun confirmarBase(pend: Pair<String, String>, p: JSONObject) {
         val (codigoNovo, acao) = pend
         val nomeBase = p.optString("descricao")
+        val atual = pendenteAtual
         fun guardar(fator: Double) {
-            listas.por(Listas.Tipo.CADASTRO, JSONObject()
+            val item = JSONObject()
                 .put("acao", acao).put("codigo", codigoNovo)
                 .put("codigo_base", p.optString("codigo")).put("procod_base", p.optString("procod"))
                 .put("descricao_base", nomeBase).put("fator", fator)
-                .put("lido_em", listas.agora()))
+            if (acao == "mudar_para_caixa" && atual != null) item
+                .put("procod_atual", atual.optString("procod")).put("descricao_atual", atual.optString("descricao"))
+                .put("fator_atual", d(atual, "fator") ?: 1.0)
+            listas.por(Listas.Tipo.CADASTRO, item.put("lido_em", listas.agora()))
             pendente = null
+            pendenteAtual = null
             findViewById<TextView>(R.id.atualNome).text = nomeBase
             findViewById<TextView>(R.id.atualInfo).text =
-                if (acao == "caixa") "código $codigoNovo = caixa com ${num.format(fator)}" else "código $codigoNovo associado"
+                if (acao == "associar") "código $codigoNovo associado" else "código $codigoNovo = caixa com ${num.format(fator)}"
             aviso("✔ Guardado na lista", "#006A20")
             mostrarLista()
         }
-        if (acao == "caixa") {
-            pedirNumero(nomeBase, "Código novo $codigoNovo.\nQuantas UNIDADES vêm no fardo/caixa?", "") { f ->
+        if (acao == "caixa" || acao == "mudar_para_caixa") {
+            pedirNumero(nomeBase, "Código $codigoNovo.\nQuantas UNIDADES vêm no fardo/caixa?", "") { f ->
                 if (f < 2 || f != Math.floor(f)) { som(false); aviso("O multiplicador tem que ser um número inteiro maior que 1", "#C00000") }
                 else guardar(f)
             }
@@ -831,6 +861,8 @@ class MainActivity : AppCompatActivity() {
                 Listas.Tipo.CADASTRO -> when (o.optString("acao", "novo")) {
                     "associar" -> "ASSOCIAR · cód ${o.optString("codigo")}\n→ ${o.optString("descricao_base")}"
                     "caixa" -> "CAIXA COM ${num.format(o.optDouble("fator"))} · cód ${o.optString("codigo")}\n→ ${o.optString("descricao_base")}"
+                    "mudar_para_caixa" -> "VIRA CAIXA COM ${num.format(o.optDouble("fator"))} · cód ${o.optString("codigo")}\n" +
+                        "era: ${o.optString("descricao_atual")}\n→ ${o.optString("descricao_base")}"
                     else -> "NOVO · $nome\ncód ${o.optString("codigo")} · ${brl.format(o.optDouble("preco"))}"
                 }
             }
@@ -865,7 +897,7 @@ class MainActivity : AppCompatActivity() {
                         Listas.Tipo.PRECO -> pedirNumero(nome, "Preço novo certo:", num.format(o.optDouble("preco_novo"))) { v ->
                             listas.tirar(t, pos); listas.por(t, o.put("preco_novo", v)); mostrarLista()
                         }
-                        Listas.Tipo.CADASTRO -> if (acao == "caixa")
+                        Listas.Tipo.CADASTRO -> if (acao == "caixa" || acao == "mudar_para_caixa")
                             pedirNumero(nome, "Quantas UNIDADES vêm no fardo/caixa?", num.format(o.optDouble("fator"))) { f ->
                                 if (f < 2 || f != Math.floor(f)) aviso("O multiplicador tem que ser inteiro maior que 1", "#C00000")
                                 else { listas.tirar(t, pos); listas.por(t, o.put("fator", f)); mostrarLista() }

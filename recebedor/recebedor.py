@@ -27,7 +27,8 @@ TIPOS = {"saida": "saidas", "preco": "precos", "cadastro": "cadastros"}
 COLUNAS = {
     "saida": ["codigo", "procod", "descricao", "qtd", "fator", "valor_etiqueta", "lido_em"],
     "preco": ["codigo", "procod", "descricao", "preco_atual", "preco_novo", "lido_em"],
-    "cadastro": ["acao", "codigo", "descricao", "preco", "codigo_base", "procod_base", "descricao_base", "fator", "lido_em"],
+    "cadastro": ["acao", "codigo", "descricao", "preco", "codigo_base", "procod_base", "descricao_base", "fator",
+                 "procod_atual", "descricao_atual", "fator_atual", "lido_em"],
 }
 LOG = os.path.join(PASTA, "recebedor.log")
 _trava = threading.Lock()
@@ -79,7 +80,7 @@ def gravar(tipo, corpo, ip):
             w.writerow(COLUNAS[tipo])
             for it in itens:
                 w.writerow([str(it.get(c, "") if it.get(c) is not None else "").replace(".", ",")
-                            if c in ("qtd", "fator", "valor_etiqueta", "preco_atual", "preco_novo", "preco")
+                            if c in ("qtd", "fator", "fator_atual", "valor_etiqueta", "preco_atual", "preco_novo", "preco")
                             else it.get(c, "") for c in COLUNAS[tipo]])
         os.replace(tmp, os.path.join(pasta, base + ".json"))   # o .json só aparece completo
     return base, False
