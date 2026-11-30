@@ -348,10 +348,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 30/11: uma foto só já deu número errado (creme 7898488010160 lido 5861088010160, com verificador válido
-     *  por coincidência). Agora o número só vale quando duas fotos seguidas leem o MESMO. */
+     *  por coincidência). Código que o celular CONHECE (está na cópia do catálogo) vale na hora, como antes;
+     *  código desconhecido (não existe, produto novo, cadastro) só vale quando duas fotos seguidas leem o MESMO. */
     private fun candidato(c: String) {
         val agora = SystemClock.elapsedRealtime()
-        if (c == candidatoCodigo && agora - candidatoQuando < CONFIRMA_MS) {
+        if (catalogo.achar(c) != null) {
+            candidatoCodigo = ""
+            lido(c)
+        } else if (c == candidatoCodigo && agora - candidatoQuando < CONFIRMA_MS) {
             candidatoCodigo = ""
             lido(c)
         } else {
