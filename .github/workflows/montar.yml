@@ -4,6 +4,11 @@ name: Montar app
 on:
   push:
     branches: [main]
+    # só monta quando o APP muda (mudança em documento ou no recebedor do PC não gera "versão nova" no celular)
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
   workflow_dispatch:
 
 permissions:
