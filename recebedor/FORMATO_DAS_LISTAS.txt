@@ -3,6 +3,8 @@ LISTAS QUE O CELULAR (app Consulta 300) MANDA PARA O PC
 
 Quem recebe: C:\Users\Usuario\Documents\app cel\recebedor\recebedor.py (porta 5002, prioridade baixa).
 Ligar à mão: dar dois cliques em ligar_recebedor.vbs (abre escondido; se cair, volta sozinho em 15 s).
+Liga sozinho com o Windows: atalho "Recebedor app celular" na pasta Inicializar
+(C:\Users\Usuario\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup). Para não ligar mais: apagar o atalho.
 Conferir se está ligado: http://192.168.0.171:5002/saude
 Registro de tudo que chegou: C:\Users\Usuario\Documents\app cel\listas\recebedor.log
 
