@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
@@ -17,6 +18,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.InputType
 import android.util.Size
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -74,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         const val SENHA = "1234"
         const val PEDIDO_CAMERA = 10
         const val MESMO_CODIGO_MS = 3000L            // o mesmo código lido de novo em 3 s é ignorado
+        const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
         const val COPIA_VALE_MS = 60 * 60 * 1000L    // a cópia do catálogo é renovada de hora em hora
     }
 
@@ -114,6 +117,9 @@ class MainActivity : AppCompatActivity() {
     private val principal = Handler(Looper.getMainLooper())
     private var ultimoCodigo = ""
     private var ultimoQuando = 0L
+    /** leitura da câmera esperando confirmação: só vale quando 2 fotos seguidas dão o MESMO número */
+    private var candidatoCodigo = ""
+    private var candidatoQuando = 0L
     private var bipe: ToneGenerator? = null
 
     private val brl = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
@@ -324,16 +330,54 @@ class MainActivity : AppCompatActivity() {
             .addOnSuccessListener { codigos ->
                 // vários códigos na imagem (prateleira): vale o mais perto do meio (da linha vermelha)
                 val c = codigos
-                    .filter { b -> val d = b.rawValue?.filter(Char::isDigit) ?: ""; d.length >= 6 && (b.format != Barcode.FORMAT_ITF || d.length == 14) }
+                    .filter { b ->
+                        val d = b.rawValue?.filter(Char::isDigit) ?: ""
+                        d.length >= 6 && (b.format != Barcode.FORMAT_ITF || d.length == 14) && verificadorOk(b.format, d)
+                    }
                     .minByOrNull { b ->
                         val r = b.boundingBox
                         if (r == null) Float.MAX_VALUE
                         else { val dx = r.exactCenterX() - larg / 2f; val dy = r.exactCenterY() - alt / 2f; dx * dx + dy * dy }
                     }
                     ?.rawValue?.filter(Char::isDigit)
-                if (c != null) runOnUiThread { lido(c) }
+                if (c != null) runOnUiThread { candidato(c) }
             }
             .addOnCompleteListener { img.close() }
+    }
+
+    /** 30/11: uma foto só já deu número errado (creme 7898488010160 lido 5861088010160, com verificador válido
+     *  por coincidência). Agora o número só vale quando duas fotos seguidas leem o MESMO. */
+    private fun candidato(c: String) {
+        val agora = SystemClock.elapsedRealtime()
+        if (c == candidatoCodigo && agora - candidatoQuando < CONFIRMA_MS) {
+            candidatoCodigo = ""
+            lido(c)
+        } else {
+            candidatoCodigo = c
+            candidatoQuando = agora
+        }
+    }
+
+    /** dígito verificador dos códigos de barras de produto (EAN-13, EAN-8, UPC-A, ITF-14) */
+    private fun verificadorOk(formato: Int, d: String): Boolean {
+        val tamanho = when (formato) {
+            Barcode.FORMAT_EAN_13 -> 13
+            Barcode.FORMAT_EAN_8 -> 8
+            Barcode.FORMAT_UPC_A -> 12
+            Barcode.FORMAT_ITF -> 14
+            else -> return true                       // UPC-E e Code 128 (códigos da loja): sem conta
+        }
+        if (d.length != tamanho) return formato == Barcode.FORMAT_UPC_A && d.length == 13 && verificador(d)
+        return verificador(d)
+    }
+
+    private fun verificador(d: String): Boolean {
+        var soma = 0
+        for (i in 0 until d.length - 1) {
+            val n = d[d.length - 2 - i] - '0'
+            soma += if (i % 2 == 0) n * 3 else n
+        }
+        return (10 - soma % 10) % 10 == d.last() - '0'
     }
 
     private fun lido(codigo: String) {
@@ -442,7 +486,7 @@ class MainActivity : AppCompatActivity() {
                         aviso("JÁ CADASTRADO NO SISTEMA\n${r.p.optString("descricao")}", "#C00000")
                         jaCadastrado(codigo, r.p)
                     }
-                    is Resposta.NaoExiste -> { som(true); aviso("Código $codigo não existe no sistema", "#006A20"); escolherTipoCadastro(codigo) }
+                    is Resposta.NaoExiste -> { som(true); aviso("Código $codigo não existe no sistema", "#006A20"); conferirNumero(codigo) }
                     is Resposta.SemConexao -> {
                         som(false)
                         aviso("${r.motivo}\nSem o PC não dá para conferir se o código já existe", "#C05000")
@@ -663,6 +707,41 @@ class MainActivity : AppCompatActivity() {
                 "Se este código é de um FARDO/CAIXA, dá para cadastrar o multiplicador.")
             .setPositiveButton("É FARDO/CAIXA") { _, _ -> aguardarBase(codigo, "mudar_para_caixa", p) }
             .setNegativeButton("OK, só conferir", null)
+            .create()
+        segurar(d)
+        d.show()
+    }
+
+    /** antes de cadastrar um código que não existe: mostra o número GRANDE para conferir com o impresso
+     *  (30/11: o creme entrou com 5861088010160 no lugar de 7898488010160) */
+    private fun conferirNumero(codigo: String) {
+        val mostrado = if (codigo.length == 13) "${codigo[0]} ${codigo.substring(1, 7)} ${codigo.substring(7)}" else codigo
+        val estranho = codigo.length == 13 && !codigo.startsWith("789") && !codigo.startsWith("790") && !codigo.startsWith("2")
+        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 10, 40, 0) }
+        caixa.addView(TextView(this).apply {
+            text = mostrado
+            textSize = 30f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+            gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 20)
+        })
+        if (estranho) caixa.addView(TextView(this).apply {
+            text = "⚠ ATENÇÃO: não começa com 789 ou 790 (código do Brasil). Pode ser leitura errada."
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#C00000"))
+            setPadding(0, 0, 0, 16)
+        })
+        caixa.addView(TextView(this).apply {
+            text = "Compare com o número impresso embaixo das barras.\nÉ o mesmo?"
+            textSize = 17f
+        })
+        val d = AlertDialog.Builder(this)
+            .setTitle("Confira o número")
+            .setView(caixa)
+            .setPositiveButton("ESTÁ CERTO") { _, _ -> escolherTipoCadastro(codigo) }
+            .setNegativeButton("LER DE NOVO") { _, _ -> ultimoCodigo = ""; aviso("Passe o código de novo", "#006A20") }
             .create()
         segurar(d)
         d.show()
