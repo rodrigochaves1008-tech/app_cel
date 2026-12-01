@@ -84,9 +84,9 @@ class MainActivity : AppCompatActivity() {
     enum class Modo(val titulo: String, val cor: String, val senha: Boolean, val lista: Listas.Tipo?, val dica: String) {
         CONSULTA("Consulta (preço e estoque)", "#000000", false, null, "Aponte para o código de barras"),
         CUSTOS("Consulta com custos", "#7A0000", true, null, "Aponte para o código de barras"),
-        SAIDA("Lista de saída", "#0B4FA8", true, Listas.Tipo.SAIDA, "Passe o produto e digite a quantidade"),
-        PRECO("Mudar preços", "#6A1B9A", true, Listas.Tipo.PRECO, "Passe o produto e digite o preço novo"),
-        CADASTRO("Cadastro de produtos", "#00695C", true, Listas.Tipo.CADASTRO, "Passe o código do produto novo")
+        SAIDA("Lista de saída", "#0B4FA8", false, Listas.Tipo.SAIDA, "Passe o produto e digite a quantidade"),
+        PRECO("Mudar preços", "#6A1B9A", false, Listas.Tipo.PRECO, "Passe o produto e digite o preço novo"),
+        CADASTRO("Cadastro de produtos", "#00695C", false, Listas.Tipo.CADASTRO, "Passe o código do produto novo")
     }
 
     private lateinit var camera: PreviewView
