@@ -205,11 +205,12 @@ class MainActivity : AppCompatActivity() {
         if (modo != Modo.CONSULTA) entrarModo(Modo.CONSULTA)
     }
 
-    /** de 10 em 10 min confere se a cópia passou de 1 hora; se passou, baixa outra em segundo plano */
+    /** de 2 em 2 min: confere o PC (catálogo novo = baixa a cópia); e se a cópia passou de 1 hora, baixa outra */
     private val renovar = object : Runnable {
         override fun run() {
             if (catalogo.vazio || System.currentTimeMillis() - catalogo.baixadoEm > COPIA_VALE_MS) baixarCopia()
-            principal.postDelayed(this, 10 * 60 * 1000L)
+            else testarServidor()
+            principal.postDelayed(this, 2 * 60 * 1000L)
         }
     }
 
@@ -1200,10 +1201,18 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- conexão, cópia do catálogo, versão nova ----------
 
+    /** confere se o PC responde e se o catálogo dele mudou (01/12, pedido do dono: rodou o atualizar-banco.bat no
+     *  PC = o celular baixa a cópia nova sozinho, sem esperar 1 hora). O /api/saude é pequeno; a cópia (~5 MB)
+     *  só é baixada quando a data do catálogo do PC é diferente da cópia do celular. */
     private fun testarServidor() {
         fundo.execute {
-            val ok = try { pedir("/api/saude").first == 200 } catch (e: Exception) { false }
-            runOnUiThread { mostrarConexao(ok) }
+            val r = try { pedir("/api/saude") } catch (e: Exception) { null }
+            val ok = r?.first == 200
+            val doPc = if (ok) try { JSONObject(r!!.second).optString("atualizado_em") } catch (e: Exception) { "" } else ""
+            runOnUiThread {
+                mostrarConexao(ok)
+                if (doPc.isNotEmpty() && doPc != catalogo.geradoEm) baixarCopia()
+            }
         }
     }
 
