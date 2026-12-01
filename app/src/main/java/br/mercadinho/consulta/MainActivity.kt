@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         const val MESMO_CODIGO_MS = 3000L            // o mesmo código lido de novo em 3 s é ignorado
         const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
         const val OPERACOES = "+−×÷"                 // teclas de conta da calculadora do preço
+        const val TELA_ACESA_MS = 3 * 60 * 1000L      // sem uso por 3 min: a tela pode apagar (e a câmera desliga)
         const val COPIA_VALE_MS = 60 * 60 * 1000L    // a cópia do catálogo é renovada de hora em hora
     }
 
@@ -185,8 +186,24 @@ class MainActivity : AppCompatActivity() {
         entrarModo(Modo.CONSULTA)
     }
 
+    /** 01/12 (pedido do dono, economizar bateria): a tela fica acesa enquanto está sendo usada; 3 min sem bipar nem
+     *  tocar, o app deixa o celular apagar a tela pelo tempo normal dele — e com a tela apagada a câmera desliga. */
+    private val liberarTela = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+
+    private fun emUso() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        principal.removeCallbacks(liberarTela)
+        principal.postDelayed(liberarTela, TELA_ACESA_MS)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) emUso()
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
+        emUso()
         testarServidor()
         if (instalarAoVoltar && podeInstalar()) { instalarAoVoltar = false; baixarAtualizacao() }
         else if (SystemClock.elapsedRealtime() - versaoConferidaEm > 30 * 60 * 1000L) verificarVersao()
@@ -196,6 +213,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         principal.removeCallbacks(renovar)
+        principal.removeCallbacks(liberarTela)
         if (lanternaLigada) { lanternaLigada = false; cam?.cameraControl?.enableTorch(false) }
     }
 
@@ -442,6 +460,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun consultar(codigo: String) {
         if (!consultando.compareAndSet(false, true)) return
+        emUso()                                       // bipou: a tela fica acesa mais 3 min
         aviso("Consultando $codigo…", "#222222")
         rede.execute {
             val r = try { pedir("/api/orc/consulta?codigo=" + URLEncoder.encode(codigo, "UTF-8")) } catch (e: Exception) { null }
