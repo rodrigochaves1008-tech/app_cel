@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
         const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
         const val OPERACOES = "+−×÷"                 // teclas de conta da calculadora do preço
         const val TELA_ACESA_MS = 3 * 60 * 1000L      // sem uso por 3 min: a tela pode apagar (e a câmera desliga)
-        const val COPIA_VALE_MS = 60 * 60 * 1000L    // a cópia do catálogo é renovada de hora em hora
+        val HORARIOS_COPIA = listOf(7 * 60, 12 * 60 + 15, 17 * 60)   // cópia do catálogo: 3x ao dia (min do dia)
     }
 
     enum class Modo(val titulo: String, val cor: String, val senha: Boolean, val lista: Listas.Tipo?, val dica: String) {
@@ -223,13 +223,30 @@ class MainActivity : AppCompatActivity() {
         if (modo != Modo.CONSULTA) entrarModo(Modo.CONSULTA)
     }
 
-    /** de 2 em 2 min: confere o PC (catálogo novo = baixa a cópia); e se a cópia passou de 1 hora, baixa outra */
+    /** 02/12 (pedido do dono: o celular pesava no PC). A cópia (~5 MB; o PC leva 6–13 s para montá-la) só é
+     *  conferida 3 VEZES AO DIA: depois das 07:00, das 12:15 (o PC atualiza o catálogo ao meio-dia) e das 17:00.
+     *  Em cada horário: 1 pergunta pequena (/api/saude); só baixa se o catálogo do PC mudou. Sem cópia nenhuma:
+     *  baixa. Falhou: só tenta de novo 30 min depois. Fora disso, só pelo ☰ "Baixar os dados agora". */
     private val renovar = object : Runnable {
         override fun run() {
-            if (catalogo.vazio || System.currentTimeMillis() - catalogo.baixadoEm > COPIA_VALE_MS) baixarCopia()
-            else testarServidor()
-            principal.postDelayed(this, 2 * 60 * 1000L)
+            if (catalogo.vazio) baixarCopia()
+            else if (catalogo.baixadoEm < ultimoHorarioDaCopia()) conferirCopia()
+            principal.postDelayed(this, 10 * 60 * 1000L)
         }
+    }
+
+    /** o horário de cópia mais recente que já passou (hoje 07:00 / 12:15 / 17:00, ou ontem 17:00) */
+    private fun ultimoHorarioDaCopia(): Long {
+        val agora = System.currentTimeMillis()
+        for (dia in 0..1) for (min in HORARIOS_COPIA.reversed()) {
+            val c = java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.DAY_OF_YEAR, -dia)
+                set(java.util.Calendar.HOUR_OF_DAY, min / 60); set(java.util.Calendar.MINUTE, min % 60)
+                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }
+            if (c.timeInMillis <= agora) return c.timeInMillis
+        }
+        return 0L
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -251,8 +268,10 @@ class MainActivity : AppCompatActivity() {
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Escolha a função")
-            .setItems(nomes + "🔄 Atualizar o app  (agora nº ${BuildConfig.VERSION_CODE})") { _, i ->
-                if (i == modos.size) { verificarVersao(manual = true); return@setItems }
+            .setItems(nomes + "📥 Baixar os dados do PC agora\n(depois do atualizar-banco)" +
+                    "🔄 Atualizar o app  (agora nº ${BuildConfig.VERSION_CODE})") { _, i ->
+                if (i == modos.size) { baixarCopia(manual = true); return@setItems }
+                if (i == modos.size + 1) { verificarVersao(manual = true); return@setItems }
                 val m = modos[i]
                 if (m == modo) return@setItems
                 if (m.senha) pedirSenha { entrarModo(m) } else entrarModo(m)
@@ -1220,26 +1239,46 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- conexão, cópia do catálogo, versão nova ----------
 
-    /** confere se o PC responde e se o catálogo dele mudou (01/12, pedido do dono: rodou o atualizar-banco.bat no
-     *  PC = o celular baixa a cópia nova sozinho, sem esperar 1 hora). O /api/saude é pequeno; a cópia (~5 MB)
-     *  só é baixada quando a data do catálogo do PC é diferente da cópia do celular. */
+    /** só confere se o PC responde (bolinha verde/laranja); não baixa nada */
     private fun testarServidor() {
+        fundo.execute {
+            val ok = try { pedir("/api/saude").first == 200 } catch (e: Exception) { false }
+            runOnUiThread { mostrarConexao(ok) }
+        }
+    }
+
+    /** horário de cópia: pergunta a data do catálogo do PC (pequeno); igual = só marca a cópia como conferida */
+    private fun conferirCopia() {
+        if (System.currentTimeMillis() - copiaFalhouEm < 30 * 60 * 1000L) return
         fundo.execute {
             val r = try { pedir("/api/saude") } catch (e: Exception) { null }
             val ok = r?.first == 200
             val doPc = if (ok) try { JSONObject(r!!.second).optString("atualizado_em") } catch (e: Exception) { "" } else ""
             runOnUiThread {
                 mostrarConexao(ok)
-                if (doPc.isNotEmpty() && doPc != catalogo.geradoEm) baixarCopia()
+                when {
+                    !ok || doPc.isEmpty() -> copiaFalhouEm = System.currentTimeMillis()
+                    doPc == catalogo.geradoEm -> { catalogo.marcarConferida(); mostrarConexao(true) }
+                    else -> baixarCopia()
+                }
             }
         }
     }
 
-    private fun baixarCopia() {
+    private var copiaFalhouEm = 0L
+
+    private fun baixarCopia(manual: Boolean = false) {
+        if (!manual && System.currentTimeMillis() - copiaFalhouEm < 30 * 60 * 1000L) return
         if (!baixandoCopia.compareAndSet(false, true)) return
+        if (manual) aviso("Baixando os dados do PC…", "#444444")
         fundo.execute {
             val ok = catalogo.baixar(base)
-            runOnUiThread { baixandoCopia.set(false); if (ok) mostrarConexao(true) }
+            runOnUiThread {
+                baixandoCopia.set(false)
+                if (ok) { copiaFalhouEm = 0L; mostrarConexao(true) } else copiaFalhouEm = System.currentTimeMillis()
+                if (manual) aviso(if (ok) "✔ Dados do celular atualizados (${catalogo.itens.size} produtos)"
+                                  else "Não deu para baixar os dados do PC", if (ok) "#006A20" else "#C05000")
+            }
         }
     }
 

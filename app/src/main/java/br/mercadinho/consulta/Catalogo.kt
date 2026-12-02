@@ -51,6 +51,9 @@ class Catalogo(ctx: Context) {
         }
     }
 
+    /** o PC disse que o catálogo dele é o mesmo: conta como cópia em dia (não baixa os 5 MB de novo) */
+    fun marcarConferida() { if (arquivo.exists()) arquivo.setLastModified(System.currentTimeMillis()) }
+
     fun achar(codigo: String): Item? = porCodigo[codigo.trimStart('0')]
 
     /** busca por nome sem internet: todas as palavras, sem acento */
