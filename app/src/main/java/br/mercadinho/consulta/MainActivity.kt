@@ -205,6 +205,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         emUso()
         testarServidor()
+        copiaDoDia()                                  // passou do meio-dia e a cópia é de antes: baixa (1x no dia)
+        agendarMeioDia()
         if (instalarAoVoltar && podeInstalar()) { instalarAoVoltar = false; baixarAtualizacao() }
         else if (SystemClock.elapsedRealtime() - versaoConferidaEm > 30 * 60 * 1000L) verificarVersao()
     }
@@ -212,6 +214,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         principal.removeCallbacks(liberarTela)
+        principal.removeCallbacks(copiaDoMeioDia)
         if (lanternaLigada) { lanternaLigada = false; cam?.cameraControl?.enableTorch(false) }
     }
 
@@ -222,7 +225,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 02/12 (pedido do dono: o celular pesava no PC). A cópia dos dados (~5 MB; o PC leva 6–13 s para montá-la)
-     *  NUNCA é baixada sozinha: só pela tecla 📥 (embaixo, à esquerda da câmera) ou pelo ☰. A consulta normal
+     *  é baixada pela tecla 📥 (embaixo, à esquerda da câmera) ou pelo ☰, e sozinha só às 12:01 (copiaDoDia). A consulta normal
      *  continua indo ao PC a cada bipe (preço do SysPDV na hora); a cópia só serve quando o PC não responde. */
     private fun perguntarBaixarCopia() {
         val d = AlertDialog.Builder(this)
@@ -1235,18 +1238,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** só quando o dono aperta a tecla 📥 (ou o ☰) */
-    private fun baixarCopia() {
+    /** automatico = a cópia do meio-dia: sem mexer na faixa de avisos (o dono pode estar bipando) */
+    private fun baixarCopia(automatico: Boolean = false) {
         if (!baixandoCopia.compareAndSet(false, true)) return
-        aviso("Baixando os dados do PC…", "#444444")
+        if (!automatico) aviso("Baixando os dados do PC…", "#444444")
         fundo.execute {
             val ok = catalogo.baixar(base)
             runOnUiThread {
                 baixandoCopia.set(false)
                 if (ok) mostrarConexao(true)
-                aviso(if (ok) "✔ Dados do celular atualizados (${catalogo.itens.size} produtos)"
-                      else "Não deu para baixar os dados do PC", if (ok) "#006A20" else "#C05000")
+                if (automatico) { if (!ok) copiaAutoFalhouEm = System.currentTimeMillis() }
+                else aviso(if (ok) "✔ Dados do celular atualizados (${catalogo.itens.size} produtos)"
+                           else "Não deu para baixar os dados do PC", if (ok) "#006A20" else "#C05000")
             }
         }
+    }
+
+    /** 02/12 (pedido do dono): além da tecla 📥, a cópia é baixada sozinha 1 VEZ POR DIA, às 12:01 — o PC
+     *  atualiza o catálogo dele às 12:00:00 (tarefa "BotCompras - atualizar catalogo", ~11 s), então 12:01 pega o
+     *  catálogo novo sem disputar o PC. O app só roda aberto na tela: se às 12:01 estava fechado ou com a tela
+     *  apagada, baixa na 1ª vez que for aberto depois disso (só uma vez no dia). Falhou: tenta de novo ao abrir,
+     *  no máximo a cada 30 min. Nada mais é automático. */
+    private var copiaAutoFalhouEm = 0L
+
+    private fun meioDiaDeHoje(): Long = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 12); set(java.util.Calendar.MINUTE, 1)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun copiaDoDia() {
+        val agora = System.currentTimeMillis()
+        val m = meioDiaDeHoje()
+        if (agora >= m && catalogo.baixadoEm < m && agora - copiaAutoFalhouEm > 30 * 60 * 1000L) baixarCopia(automatico = true)
+    }
+
+    private val copiaDoMeioDia = Runnable { copiaDoDia(); agendarMeioDia() }
+
+    private fun agendarMeioDia() {
+        principal.removeCallbacks(copiaDoMeioDia)
+        val agora = System.currentTimeMillis()
+        var alvo = meioDiaDeHoje()
+        if (alvo <= agora) alvo += 24 * 60 * 60 * 1000L
+        principal.postDelayed(copiaDoMeioDia, alvo - agora + 500)
     }
 
     private var conectado: Boolean? = null
