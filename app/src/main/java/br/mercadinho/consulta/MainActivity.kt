@@ -79,7 +79,6 @@ class MainActivity : AppCompatActivity() {
         const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
         const val OPERACOES = "+−×÷"                 // teclas de conta da calculadora do preço
         const val TELA_ACESA_MS = 3 * 60 * 1000L      // sem uso por 3 min: a tela pode apagar (e a câmera desliga)
-        val HORARIOS_COPIA = listOf(7 * 60, 12 * 60 + 15, 17 * 60)   // cópia do catálogo: 3x ao dia (min do dia)
     }
 
     enum class Modo(val titulo: String, val cor: String, val senha: Boolean, val lista: Listas.Tipo?, val dica: String) {
@@ -165,6 +164,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.servidor).setOnClickListener { trocarServidor() }
         findViewById<TextView>(R.id.menu).setOnClickListener { abrirMenu() }
+        conexao.setOnClickListener { perguntarBaixarCopia() }          // tecla 📥: baixar os dados do PC
         status.setOnClickListener { if (pendente != null && modo == Modo.CADASTRO) procurarPorNome() }
         findViewById<Button>(R.id.enviar).setOnClickListener { confirmarEnvio() }
         findViewById<Button>(R.id.buscar).setOnClickListener { buscarDigitado() }
@@ -207,12 +207,10 @@ class MainActivity : AppCompatActivity() {
         testarServidor()
         if (instalarAoVoltar && podeInstalar()) { instalarAoVoltar = false; baixarAtualizacao() }
         else if (SystemClock.elapsedRealtime() - versaoConferidaEm > 30 * 60 * 1000L) verificarVersao()
-        principal.postDelayed(renovar, 2000)
     }
 
     override fun onPause() {
         super.onPause()
-        principal.removeCallbacks(renovar)
         principal.removeCallbacks(liberarTela)
         if (lanternaLigada) { lanternaLigada = false; cam?.cameraControl?.enableTorch(false) }
     }
@@ -223,30 +221,19 @@ class MainActivity : AppCompatActivity() {
         if (modo != Modo.CONSULTA) entrarModo(Modo.CONSULTA)
     }
 
-    /** 02/12 (pedido do dono: o celular pesava no PC). A cópia (~5 MB; o PC leva 6–13 s para montá-la) só é
-     *  conferida 3 VEZES AO DIA: depois das 07:00, das 12:15 (o PC atualiza o catálogo ao meio-dia) e das 17:00.
-     *  Em cada horário: 1 pergunta pequena (/api/saude); só baixa se o catálogo do PC mudou. Sem cópia nenhuma:
-     *  baixa. Falhou: só tenta de novo 30 min depois. Fora disso, só pelo ☰ "Baixar os dados agora". */
-    private val renovar = object : Runnable {
-        override fun run() {
-            if (catalogo.vazio) baixarCopia()
-            else if (catalogo.baixadoEm < ultimoHorarioDaCopia()) conferirCopia()
-            principal.postDelayed(this, 10 * 60 * 1000L)
-        }
-    }
-
-    /** o horário de cópia mais recente que já passou (hoje 07:00 / 12:15 / 17:00, ou ontem 17:00) */
-    private fun ultimoHorarioDaCopia(): Long {
-        val agora = System.currentTimeMillis()
-        for (dia in 0..1) for (min in HORARIOS_COPIA.reversed()) {
-            val c = java.util.Calendar.getInstance().apply {
-                add(java.util.Calendar.DAY_OF_YEAR, -dia)
-                set(java.util.Calendar.HOUR_OF_DAY, min / 60); set(java.util.Calendar.MINUTE, min % 60)
-                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-            }
-            if (c.timeInMillis <= agora) return c.timeInMillis
-        }
-        return 0L
+    /** 02/12 (pedido do dono: o celular pesava no PC). A cópia dos dados (~5 MB; o PC leva 6–13 s para montá-la)
+     *  NUNCA é baixada sozinha: só pela tecla 📥 (embaixo, à esquerda da câmera) ou pelo ☰. A consulta normal
+     *  continua indo ao PC a cada bipe (preço do SysPDV na hora); a cópia só serve quando o PC não responde. */
+    private fun perguntarBaixarCopia() {
+        val d = AlertDialog.Builder(this)
+            .setTitle("Baixar os dados do PC?")
+            .setMessage("Cópia no celular: ${if (catalogo.vazio) "nenhuma" else quando()}.\n\n" +
+                "Use depois de rodar o atualizar-banco no PC. O PC fica uns segundos ocupado.")
+            .setPositiveButton("BAIXAR") { _, _ -> baixarCopia() }
+            .setNegativeButton("Agora não", null)
+            .create()
+        segurar(d)
+        d.show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -270,7 +257,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Escolha a função")
             .setItems(nomes + "📥 Baixar os dados do PC agora\n(depois do atualizar-banco)" +
                     "🔄 Atualizar o app  (agora nº ${BuildConfig.VERSION_CODE})") { _, i ->
-                if (i == modos.size) { baixarCopia(manual = true); return@setItems }
+                if (i == modos.size) { perguntarBaixarCopia(); return@setItems }
                 if (i == modos.size + 1) { verificarVersao(manual = true); return@setItems }
                 val m = modos[i]
                 if (m == modo) return@setItems
@@ -1247,37 +1234,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** horário de cópia: pergunta a data do catálogo do PC (pequeno); igual = só marca a cópia como conferida */
-    private fun conferirCopia() {
-        if (System.currentTimeMillis() - copiaFalhouEm < 30 * 60 * 1000L) return
-        fundo.execute {
-            val r = try { pedir("/api/saude") } catch (e: Exception) { null }
-            val ok = r?.first == 200
-            val doPc = if (ok) try { JSONObject(r!!.second).optString("atualizado_em") } catch (e: Exception) { "" } else ""
-            runOnUiThread {
-                mostrarConexao(ok)
-                when {
-                    !ok || doPc.isEmpty() -> copiaFalhouEm = System.currentTimeMillis()
-                    doPc == catalogo.geradoEm -> { catalogo.marcarConferida(); mostrarConexao(true) }
-                    else -> baixarCopia()
-                }
-            }
-        }
-    }
-
-    private var copiaFalhouEm = 0L
-
-    private fun baixarCopia(manual: Boolean = false) {
-        if (!manual && System.currentTimeMillis() - copiaFalhouEm < 30 * 60 * 1000L) return
+    /** só quando o dono aperta a tecla 📥 (ou o ☰) */
+    private fun baixarCopia() {
         if (!baixandoCopia.compareAndSet(false, true)) return
-        if (manual) aviso("Baixando os dados do PC…", "#444444")
+        aviso("Baixando os dados do PC…", "#444444")
         fundo.execute {
             val ok = catalogo.baixar(base)
             runOnUiThread {
                 baixandoCopia.set(false)
-                if (ok) { copiaFalhouEm = 0L; mostrarConexao(true) } else copiaFalhouEm = System.currentTimeMillis()
-                if (manual) aviso(if (ok) "✔ Dados do celular atualizados (${catalogo.itens.size} produtos)"
-                                  else "Não deu para baixar os dados do PC", if (ok) "#006A20" else "#C05000")
+                if (ok) mostrarConexao(true)
+                aviso(if (ok) "✔ Dados do celular atualizados (${catalogo.itens.size} produtos)"
+                      else "Não deu para baixar os dados do PC", if (ok) "#006A20" else "#C05000")
             }
         }
     }
@@ -1287,9 +1254,9 @@ class MainActivity : AppCompatActivity() {
         if (ok != null) conectado = ok
         val copia = if (catalogo.vazio) "sem cópia" else "cópia ${quando()}"
         when (conectado) {
-            true -> { conexao.text = "● PC conectado · $copia"; conexao.setTextColor(Color.parseColor("#3CFF6E")) }
-            false -> { conexao.text = "● SEM PC · $copia"; conexao.setTextColor(Color.parseColor("#FF9A30")) }
-            null -> { conexao.text = "● ligando… · $copia"; conexao.setTextColor(Color.parseColor("#BBBBBB")) }
+            true -> { conexao.text = "● PC conectado · $copia  📥"; conexao.setTextColor(Color.parseColor("#3CFF6E")) }
+            false -> { conexao.text = "● SEM PC · $copia  📥"; conexao.setTextColor(Color.parseColor("#FF9A30")) }
+            null -> { conexao.text = "● ligando… · $copia  📥"; conexao.setTextColor(Color.parseColor("#BBBBBB")) }
         }
     }
 

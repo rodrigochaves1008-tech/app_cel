@@ -83,9 +83,9 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|start"
             android:layout_margin="6dp"
-            android:background="#CC000000"
-            android:padding="6dp"
-            android:text="● ligando…"
+            android:background="@drawable/botao"
+            android:padding="8dp"
+            android:text="● ligando…  📥"
             android:textColor="#BBBBBB"
             android:textSize="13sp" />
     </FrameLayout>
