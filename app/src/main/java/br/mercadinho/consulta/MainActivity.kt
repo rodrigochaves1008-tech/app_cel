@@ -48,6 +48,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         const val MESMO_CODIGO_MS = 3000L            // o mesmo código lido de novo em 3 s é ignorado
         const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
         const val OPERACOES = "+−×÷"                 // teclas de conta da calculadora do preço
+        const val MAX_PLAQUINHAS = 20               // o PC aceita até 20 de cada produto
         const val TELA_ACESA_MS = 3 * 60 * 1000L      // sem uso por 3 min: a tela pode apagar (e a câmera desliga)
     }
 
@@ -86,7 +88,8 @@ class MainActivity : AppCompatActivity() {
         CUSTOS("Consulta com custos", "#7A0000", true, null, "Aponte para o código de barras"),
         SAIDA("Lista de saída", "#0B4FA8", false, Listas.Tipo.SAIDA, "Passe o produto e digite a quantidade"),
         PRECO("Mudar preços", "#6A1B9A", false, Listas.Tipo.PRECO, "Passe o produto e digite o preço novo"),
-        CADASTRO("Cadastro de produtos", "#00695C", false, Listas.Tipo.CADASTRO, "Passe o código do produto novo")
+        CADASTRO("Cadastro de produtos", "#00695C", false, Listas.Tipo.CADASTRO, "Passe o código do produto novo"),
+        PLAQUINHA("🏷 Imprimir plaquinha", "#8A4B00", false, null, "Passe o produto para imprimir a plaquinha")
     }
 
     private lateinit var camera: PreviewView
@@ -498,6 +501,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun tratar(codigo: String, r: Resposta) {
         when (modo) {
+            Modo.PLAQUINHA -> when (r) {
+                is Resposta.Achou -> {
+                    mostrar(r.p, r.copia)
+                    if (r.copia != null) {          // o PC não respondeu: quem imprime é o PC, então não dá agora
+                        som(false)
+                        aviso("SEM CONEXÃO COM O PC\nNão dá para imprimir agora", "#C05000")
+                    } else { som(true); perguntarPlaquinha(r.p) }
+                }
+                is Resposta.NaoExiste -> naoEncontrado(codigo)
+                is Resposta.SemConexao -> semConexao(codigo, r.motivo)
+            }
             Modo.CONSULTA, Modo.CUSTOS -> when (r) {
                 is Resposta.Achou -> { mostrar(r.p, r.copia); som(true); if (r.copia != null) aviso("⚠ ${r.copia}", "#C05000") }
                 is Resposta.NaoExiste -> naoEncontrado(codigo)
@@ -526,6 +540,72 @@ class MainActivity : AppCompatActivity() {
                     is Resposta.SemConexao -> {
                         som(false)
                         aviso("${r.motivo}\nSem o PC não dá para conferir se o código já existe", "#C05000")
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- plaquinha (10/12, pedido do dono): o PC imprime na ELGIN, igual à página /plaquinhas ----------
+
+    /** pergunta antes de imprimir: 1 plaquinha, várias, ou cancelar */
+    private fun perguntarPlaquinha(p: JSONObject) {
+        val procod = p.optString("procod").trim()
+        if (procod.isEmpty()) { aviso("Este produto veio sem o código interno; não dá para imprimir", "#C00000"); return }
+        val nome = p.optString("descricao")
+        val preco = d(p, "preco")?.let { brl.format(it) } ?: "sem preço"
+        val janela = AlertDialog.Builder(this)
+            .setTitle("🏷 Imprimir plaquinha?")
+            .setMessage("$nome\n$preco")
+            .setPositiveButton("IMPRIMIR 1") { _, _ -> imprimirPlaquinha(procod, nome, 1) }
+            .setNeutralButton("Várias…") { _, _ ->
+                pedirNumero("Quantas plaquinhas?", "$nome\n(até $MAX_PLAQUINHAS)", "2") { q ->
+                    imprimirPlaquinha(procod, nome, q.toInt().coerceIn(1, MAX_PLAQUINHAS))
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .create()
+        segurar(janela)
+        janela.show()
+    }
+
+    private fun imprimirPlaquinha(procod: String, nome: String, copias: Int) {
+        aviso("Mandando $copias plaquinha${if (copias > 1) "s" else ""} para o PC…\n$nome", "#222222")
+        val corpo = JSONObject()
+            .put("itens", JSONArray().put(JSONObject().put("procod", procod).put("copias", copias)))
+            .toString().toByteArray(Charsets.UTF_8)
+        rede.execute {
+            val r = try {
+                val con = URL("$base/api/plaq/imprimir").openConnection() as HttpURLConnection
+                con.requestMethod = "POST"
+                con.doOutput = true
+                con.setFixedLengthStreamingMode(corpo.size)     // não reenvia sozinho (não imprime 2 vezes)
+                con.connectTimeout = 3000
+                con.readTimeout = 90000                          // a impressão pode demorar
+                con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                try {
+                    con.outputStream.use { it.write(corpo) }
+                    val st = con.responseCode
+                    st to ((if (st < 400) con.inputStream else con.errorStream)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "")
+                } finally { con.disconnect() }
+            } catch (e: Exception) { null }
+            runOnUiThread {
+                when {
+                    r == null -> { som(false); mostrarConexao(false)
+                        aviso("SEM CONEXÃO COM O PC\nA plaquinha NÃO foi impressa", "#C05000") }
+                    r.first == 200 -> {
+                        som(true)
+                        val o = try { JSONObject(r.second) } catch (e: Exception) { JSONObject() }
+                        val n = o.optInt("impressas", copias)
+                        val it0 = o.optJSONArray("itens")?.optJSONObject(0)
+                        val preco = it0?.let { d(it, "preco") }?.let { brl.format(it) } ?: ""
+                        aviso("✔ $n plaquinha${if (n > 1) "s" else ""} na impressora\n$nome  $preco", "#006A20")
+                    }
+                    else -> {
+                        som(false)
+                        val msg = try { JSONObject(r.second).optString("erro") } catch (e: Exception) { "" }
+                        aviso("NÃO IMPRIMIU\n${msg.ifEmpty { "erro ${r.first} no PC" }}", "#C00000")
                     }
                 }
             }
