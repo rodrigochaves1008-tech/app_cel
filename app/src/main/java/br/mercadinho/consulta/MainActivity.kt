@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
         const val CONFIRMA_MS = 1000L                // a 2ª leitura igual tem que vir em até 1 s
         const val OPERACOES = "+−×÷"                 // teclas de conta da calculadora do preço
         const val MAX_PLAQUINHAS = 20               // o PC aceita até 20 de cada produto
+        const val RECONECTAR_MS = 15 * 1000L         // "SEM PC" com o app na tela: testa de novo a cada 15 s
         const val TELA_ACESA_MS = 3 * 60 * 1000L      // sem uso por 3 min: a tela pode apagar (e a câmera desliga)
     }
 
@@ -207,6 +208,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         emUso()
+        naTela = true
         testarServidor()
         copiaDoDia()                                  // passou do meio-dia e a cópia é de antes: baixa (1x no dia)
         agendarMeioDia()
@@ -216,6 +218,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        naTela = false
+        principal.removeCallbacks(reconectar)
         principal.removeCallbacks(liberarTela)
         principal.removeCallbacks(copiaDoMeioDia)
         if (lanternaLigada) { lanternaLigada = false; cam?.cameraControl?.enableTorch(false) }
@@ -1362,9 +1366,17 @@ class MainActivity : AppCompatActivity() {
         principal.postDelayed(copiaDoMeioDia, alvo - agora + 500)
     }
 
+    /** 23/12 (pedido do dono): o "SEM PC" ficava parado na tela depois que o PC voltava. Enquanto estiver SEM PC e
+     *  com o app na tela, repete o teste leve (/api/saude, não baixa nada) a cada 15 s. Conectou ou saiu do app: para.
+     *  O próximo teste só é marcado depois da resposta do anterior, então nunca acumula pedidos no PC. */
+    private val reconectar = Runnable { testarServidor() }
+    private var naTela = false
+
     private var conectado: Boolean? = null
     private fun mostrarConexao(ok: Boolean?) {
         if (ok != null) conectado = ok
+        principal.removeCallbacks(reconectar)
+        if (conectado == false && naTela) principal.postDelayed(reconectar, RECONECTAR_MS)
         val copia = if (catalogo.vazio) "sem cópia" else "cópia ${quando()}"
         when (conectado) {
             true -> { conexao.text = "● PC conectado · $copia  📥"; conexao.setTextColor(Color.parseColor("#3CFF6E")) }
